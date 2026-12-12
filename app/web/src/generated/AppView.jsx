@@ -8997,6 +8997,7 @@ export default function AppView({ vm }) {
                         {"کد فعال‌سازی shsms"}
                         <textarea value={vm.vt?.actCode} onChange={vm.vt?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را از پنل shsms اینجا بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#F7F9FC", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", minWidth: "0", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
                       </label>
+                      {(vm.vt?.needTenantPick) ? (<>
                       <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
                         {"مستأجر مقصد"}
                         <select value={vm.vt?.actTenant} onChange={vm.vt?.setActTenant} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}}>
@@ -9006,6 +9007,7 @@ export default function AppView({ vm }) {
                           </React.Fragment>)}
                         </select>
                       </label>
+                      </>) : null}
                     </>) : null}
                     {(vm.vt?.notShsms) ? (<>
                       <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
@@ -9089,6 +9091,7 @@ export default function AppView({ vm }) {
                       <div style={{display: "flex", flexDirection: "column", gap: "10px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px", padding: "12px"}}>
                         <div style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B"}}>{"فعال‌سازی شماره با کد shsms"}</div>
                         <textarea value={t?.actCode} onChange={t?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#fff", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
+                        {(t?.needTenantPick) ? (<>
                         <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600"}}>
                           {"مستأجر مقصد"}
                           <select value={t?.actTenant} onChange={t?.setActTenant} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#fff", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%"}}>
@@ -9098,6 +9101,7 @@ export default function AppView({ vm }) {
                             </React.Fragment>)}
                           </select>
                         </label>
+                        </>) : null}
                         <button onClick={t?.activate} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "9px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{t?.actBusyLabel}</button>
                         {(t?.hasActivated) ? (<>
                           <div style={{fontSize: "11.5px", color: "#5B6B82", lineHeight: "1.7"}}>{"آخرین شماره‌ها: "}{t?.activatedText}</div>

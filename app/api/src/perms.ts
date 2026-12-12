@@ -50,16 +50,16 @@ export const SECTIONS: Section[] = [
 ];
 const KEYS = new Set(SECTIONS.map(s => s.key));
 
-/** Super-admin only — never granted to tenant users (even with role admin). */
-export const PLATFORM_SECTIONS = new Set(['vtrunk', 'tenants', 'vbackup', 'billing', 'usage', 'sys']);
+/** Super-admin only — never granted to tenant users (even with role admin). Trunks are open to every user. */
+export const PLATFORM_SECTIONS = new Set(['tenants', 'vbackup', 'billing', 'usage', 'sys']);
 
 /** Starting points for the «قالب» buttons and for users created before permissions existed. */
 export function rolePerms(role: string): Perms {
   const all: Perms = Object.fromEntries(SECTIONS.map(s => [s.key, [...s.actions]]));
   const pick = (keys: string[], extra: Record<string, Action[]> = {}) => ({ ...Object.fromEntries(keys.map(k => [k, ['view'] as Action[]])), ...extra });
   if (role === 'admin') return all;
-  if (role === 'supervisor') return pick(['calls', 'inbound', 'live', 'voice', 'unreached', 'reports', 'survey', 'ai', 'coach', 'aiconv', 'referall'], { calls: ['view', 'edit'], voice: ['view', 'edit'], live: ['view', 'edit'], refer: ['view', 'add', 'edit'] });
-  return pick(['calls', 'inbound', 'voice', 'unreached'], { calls: ['view', 'edit'], voice: ['view', 'edit'], refer: ['view', 'add', 'edit'] });
+  if (role === 'supervisor') return pick(['calls', 'inbound', 'live', 'voice', 'unreached', 'reports', 'survey', 'ai', 'coach', 'aiconv', 'referall'], { calls: ['view', 'edit'], voice: ['view', 'edit'], live: ['view', 'edit'], refer: ['view', 'add', 'edit'], vtrunk: ALL });
+  return pick(['calls', 'inbound', 'voice', 'unreached'], { calls: ['view', 'edit'], voice: ['view', 'edit'], refer: ['view', 'add', 'edit'], vtrunk: ALL });
 }
 
 /** Keep only known sections and the actions each one supports; «view» is implied by any other action. */
@@ -77,9 +77,12 @@ export function cleanPerms(p: any): Perms {
 export function permsOf(u: { role: string; perms?: any; tenantId?: string | null }): Perms {
   if (u.role === 'admin' && !u.tenantId) return rolePerms('admin');
   const base = u.perms ? cleanPerms(u.perms) : rolePerms(u.role === 'admin' && u.tenantId ? 'supervisor' : u.role);
-  if (!u.tenantId) return base;
   const out: Perms = { ...base };
-  for (const k of PLATFORM_SECTIONS) delete out[k];
+  if (u.tenantId) {
+    for (const k of PLATFORM_SECTIONS) delete out[k];
+  }
+  // Every signed-in user may list / add / delete trunks (tenant-scoped when bound).
+  out.vtrunk = [...ALL];
   return out;
 }
 

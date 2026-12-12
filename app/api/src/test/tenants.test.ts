@@ -37,10 +37,12 @@ describe('super-admin vs tenant scoping', () => {
   it('platform admin is super-admin', () => {
     assert.equal(isSuperAdmin({ id: '1', name: 'a', role: 'admin', ext: null, username: 'admin', tenantId: null }), true);
   });
-  it('tenant-bound admin is not super-admin and cannot use trunk', () => {
+  it('tenant-bound admin is not super-admin; trunks open, platform sections closed', () => {
     const me = { id: '2', name: 't', role: 'admin', ext: null, username: 'tadmin', tenantId: 'ten1', perms: permsOf({ role: 'admin', tenantId: 'ten1' }) };
     assert.equal(isSuperAdmin(me), false);
-    assert.equal(can(me, 'vtrunk', 'view'), false);
+    assert.equal(can(me, 'vtrunk', 'view'), true);
+    assert.equal(can(me, 'vtrunk', 'add'), true);
+    assert.equal(can(me, 'vtrunk', 'delete'), true);
     assert.equal(can(me, 'tenants', 'view'), false);
     for (const s of PLATFORM_SECTIONS) assert.equal(can(me, s, 'view'), false);
     assert.equal(can(me, 'calls', 'view'), true);
@@ -53,9 +55,14 @@ describe('super-admin vs tenant scoping', () => {
     };
     assert.equal(isSuperAdmin(me), false);
     assert.equal(can(me, 'tenants', 'view'), false);
-    assert.equal(can(me, 'vtrunk', 'view'), false);
+    assert.equal(can(me, 'vtrunk', 'view'), true);
     assert.equal(can(me, 'calls', 'view'), true);
     assert.equal(can(me, 'vext', 'view'), true);
+  });
+  it('operator always gets trunk CRUD via permsOf', () => {
+    const p = permsOf({ role: 'operator', tenantId: 'ten1' });
+    assert.deepEqual(p.vtrunk, ['view', 'add', 'edit', 'delete']);
+    assert.equal(can({ role: 'operator', tenantId: 'ten1', perms: p }, 'vtrunk', 'delete'), true);
   });
 });
 
@@ -71,7 +78,7 @@ describe('feature flags + id prefix', () => {
   });
   it('tenant admin gets AI/integration settings when features on', () => {
     const p = tenantAdminPerms();
-    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv']) {
+    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv', 'vtrunk']) {
       assert.ok(p[s]?.includes('view'), s + ' missing');
     }
     for (const s of PLATFORM_SECTIONS) assert.equal(p[s], undefined);

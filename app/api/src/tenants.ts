@@ -31,12 +31,13 @@ export function slugify(name: string) {
 
 export { isSuperAdmin };
 
-/** Default perms for a tenant-admin account (no trunks / platform sections). Feature flags strip disabled sections. */
+/** Default perms for a tenant-admin account (no platform-only sections). Feature flags strip disabled sections. */
 export function tenantAdminPerms(features?: TenantFeatures | null): Perms {
   const f = cleanFeatures(features);
   const base: Perms = cleanPerms({
     ...rolePerms('supervisor'),
     vext: ['view', 'add', 'edit', 'delete'] as Action[],
+    vtrunk: ['view', 'add', 'edit', 'delete'] as Action[],
     vqueue: ['view', 'add', 'edit', 'delete'] as Action[],
     vivr: ['view', 'add', 'edit', 'delete'] as Action[],
     vsound: ['view', 'add', 'edit', 'delete'] as Action[],

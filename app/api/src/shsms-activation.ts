@@ -2,7 +2,7 @@
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Post, ServiceUnavailableException,
 } from '@nestjs/common';
-import { CurrentUser, Me, Perm, isSuperAdmin } from './auth';
+import { CurrentUser, Me, Perm } from './auth';
 import { ConfigStore } from './config';
 import { env } from './env';
 import { PrismaService } from './prisma.service';
@@ -93,7 +93,7 @@ export class ShsmsActivationService {
   }
 
   async ensureTrunk(me: Me | null) {
-    const cfg = await this.store.all();
+    const cfg = me?.tenantId ? await this.store.tenantAll(me.tenantId) : await this.store.all();
     const trunks: any[] = Array.isArray(cfg.trunks) ? [...cfg.trunks] : [];
     const byId = trunks.findIndex(t => t && t.id === SHSMS_TRUNK_ID);
     const byName = trunks.findIndex(t => t && String(t.name || '').trim().toLowerCase() === SHSMS_TRUNK_NAME);
@@ -107,6 +107,7 @@ export class ShsmsActivationService {
       trunk = shsmsTrunkDefaults();
       trunks.push(trunk);
     }
+    if (!me) throw new ForbiddenException('ورود لازم است');
     const r = await this.store.save('trunks', trunks, me, true);
     return { trunk, trunks: r.data, applied: r.applied !== false };
   }
@@ -156,8 +157,12 @@ export class ShsmsActivationService {
 
   async activate(opts: { code: string; tenantId: string; userId?: string | null }, me: Me) {
     const code = assertActivationCode(opts.code);
-    const tenantId = String(opts.tenantId || '').trim();
+    // Tenant users always activate into their own tenant; platform users pick a destination.
+    const tenantId = me.tenantId ? me.tenantId : String(opts.tenantId || '').trim();
     if (!tenantId) throw new BadRequestException('مستأجر مقصد را انتخاب کنید');
+    if (me.tenantId && opts.tenantId && String(opts.tenantId).trim() !== me.tenantId) {
+      throw new ForbiddenException('فقط می‌توانید شماره را به مستأجر خودتان تخصیص دهید');
+    }
 
     const tenant = await this.db.tenant.findUnique({ where: { id: tenantId } });
     if (!tenant) throw new BadRequestException('مستأجر پیدا نشد');
@@ -299,15 +304,13 @@ export class ShsmsActivationController {
 
   @Perm('vtrunk', 'view')
   @Get('status')
-  status(@CurrentUser() me: Me) {
-    if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه');
+  status(@CurrentUser() _me: Me) {
     return this.svc.ready();
   }
 
   @Perm('vtrunk', 'add')
   @Post('ensure')
   async ensure(@CurrentUser() me: Me) {
-    if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه');
     const r = await this.svc.ensureTrunk(me);
     return { ok: true, trunk: r.trunk, trunks: r.trunks };
   }
@@ -318,7 +321,6 @@ export class ShsmsActivationController {
     @Body() b: { code?: string; tenantId?: string; userId?: string | null },
     @CurrentUser() me: Me,
   ) {
-    if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه');
     return this.svc.activate({ code: b.code || '', tenantId: b.tenantId || '', userId: b.userId }, me);
   }
 }

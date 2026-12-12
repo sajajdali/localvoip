@@ -17,11 +17,12 @@ let SECTIONS = [];
 const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'reports', creports: 'calls', bookings: 'bookings', breport: 'reports', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
 const VOIP_SECTIONS = ['vext', 'vtrunk', 'vqueue', 'vivr', 'vsound', 'vroute', 'vout', 'vtime', 'vring', 'vfollow', 'vblack', 'vsurvey', 'vvm'];
 const SETTING_SECTIONS = [...VOIP_SECTIONS, 'vai', 'vbook', 'vcrm', 'vapi', 'vsms', 'billing', 'usage', 'vbackup', 'sys', 'users', 'tenants'];
-const PLATFORM_SECTIONS = new Set(['vtrunk', 'tenants', 'vbackup', 'billing', 'usage', 'sys']);
+const PLATFORM_SECTIONS = new Set(['tenants', 'vbackup', 'billing', 'usage', 'sys']);
 /** Temporarily hidden for everyone (tenant + platform): AI phone receptionist UI. Other AI (تحلیل / مدل) stays. */
 const HIDDEN_SECTIONS = new Set(['vagent', 'aiconv']);
 const CAN = (section, action = 'view') => {
   if (HIDDEN_SECTIONS.has(section)) return false;
+  if (section === 'vtrunk') return true; // every signed-in user manages trunks
   if (ME.tenantId && PLATFORM_SECTIONS.has(section)) return false;
   if (ME.role === 'admin' && !ME.tenantId) return true;
   return !!(ME.perms && ME.perms[section] && ME.perms[section].includes(action));
@@ -3677,7 +3678,7 @@ class LiveApp extends React.Component {
   /** Ensure logical shsms trunk exists, verify activation code with SHSMS, assign DID to tenant. */
       async activateShsmsNumber(opts = {}) {
     const code = String(opts.code || '').trim().replace(/\s+/g, '');
-    const tenantId = String(opts.tenantId || '').trim();
+    const tenantId = String(ME.tenantId || opts.tenantId || '').trim();
     const quiet = !!opts.quiet;
     if (!code) { if (!quiet) this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
     if (!tenantId) { if (!quiet) this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
@@ -4825,26 +4826,28 @@ export default class App extends LiveApp {
 
   const isShsmsName=n=>String(n||'').trim().toLowerCase()==='shsms';
   const formIsShsms=fm.kind==='trunk'&&isShsmsName(fm.name);
-  const shsmsTenants=((s.tenantsData&&s.tenantsData.tenants)||[]).map(t=>({id:t.id,label:t.name+(t.active?'':' (غیرفعال)')}));
+  const needTenantPick=!ME.tenantId;
+  const shsmsTenants=needTenantPick?((s.tenantsData&&s.tenantsData.tenants)||[]).map(t=>({id:t.id,label:t.name+(t.active?'':' (غیرفعال)')})):[];
+  const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
   const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
-   isShsms:formIsShsms,notShsms:!formIsShsms,
+   isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
    formTitle:formIsShsms?'ترانک shsms · فعال‌سازی شماره':'ترانک جدید',
    saveLabel:formIsShsms?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):'ذخیره',
-   actHint:formIsShsms?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید و مستأجر را انتخاب کنید تا شماره ۳۱۹۸۵ افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.':'',
-   actCode:s.shsmsActCode||'',actTenant:s.shsmsActTenant||'',
+   actHint:formIsShsms?(needTenantPick?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید و مستأجر را انتخاب کنید تا شماره ۳۱۹۸۵ افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.':'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره ۳۱۹۸۵ به حساب شما افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.'):'',
+   actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
    setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
    tenants:shsmsTenants,
    add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
    addShsms:()=>{
      const exists=(s.trunks||[]).some(t=>t.id==='tshsms'||isShsmsName(t.name));
      if(exists){this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;}
-     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:s.shsmsActTenant||''});
+     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:defaultActTenant});
    },
    save:async()=>{
      if(!fm.name)return;
      if(formIsShsms){
        const code=String(s.shsmsActCode||'').trim();
-       if(code){this.activateShsmsNumber({code,tenantId:s.shsmsActTenant,trunkId:'tshsms'});return;}
+       if(code){this.activateShsmsNumber({code,tenantId:defaultActTenant,trunkId:'tshsms'});return;}
        try{
          const r=await api('/trunks/shsms/ensure',{});
          if(r.trunks)this.applyRemote({trunks:r.trunks});
@@ -4859,17 +4862,17 @@ export default class App extends LiveApp {
    cards:s.trunks.map(t=>{
      const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
      const activated=Array.isArray(t.activated)?t.activated:[];
-     return {...t,isShsms:shsms,notShsms:!shsms,
+     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick,
       stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
       w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
       tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),del:()=>upd('trunks',l=>l.filter(x=>x.id!==t.id)),
       testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],test:()=>this.testTrunk(t),
       actCode:(s.trActCode&&s.trActCode[t.id])||'',
       setActCode:e=>set({trActCode:{...(s.trActCode||{}),[t.id]:e.target.value}}),
-      actTenant:s.shsmsActTenant||'',
+      actTenant:defaultActTenant,
       setActTenant:e=>set({shsmsActTenant:e.target.value}),
       actBusyLabel:s.shsmsActBusy?'در حال تأیید…':'تأیید کد و افزودن شماره',
-      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:s.shsmsActTenant,trunkId:t.id}),
+      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:defaultActTenant,trunkId:t.id}),
       hasActivated:activated.length>0,
       activatedText:activated.slice(0,5).map(a=>a.did).filter(Boolean).join(' · ')||'—'};
    })};
