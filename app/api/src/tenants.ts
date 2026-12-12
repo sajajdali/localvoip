@@ -316,7 +316,7 @@ export class TenantsService {
 
 @Controller('tenants')
 export class TenantsController {
-  constructor(private db: PrismaService, private tenants: TenantsService) {}
+  constructor(private db: PrismaService, private tenants: TenantsService, private store: ConfigStore) {}
 
   private assertSuper(me: Me) {
     if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه می‌تواند مستأجر و DID را مدیریت کند');
@@ -438,6 +438,46 @@ export class TenantsController {
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'tenant.inbound', target: me.tenantId, detail: { defaultDest: dest } as any } });
     await this.tenants.reapply().catch(() => null);
     return { ok: true, defaultDest: dest };
+  }
+
+  /** Tenant releases one of their own DIDs (shsms / pool). */
+  @Delete('me/dids/:did')
+  async myUnassignDid(@Param('did') didRaw: string, @CurrentUser() me: Me) {
+    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
+    const did = normalizePoolDid(didRaw);
+    const row = await this.db.didAssignment.findUnique({ where: { did } });
+    if (!row || row.tenantId !== me.tenantId) throw new BadRequestException('این شماره برای حساب شما ثبت نشده');
+    await this.db.didAssignment.delete({ where: { did } });
+    await this.tenants.syncOutboundRemove(me.tenantId, did, me.id).catch(() => null);
+    await this.db.auditLog.create({
+      data: { userId: me.id, userName: me.name, action: 'did.unassign.self', target: did, detail: { tenantId: me.tenantId } as any },
+    });
+    // Drop the DID from the tenant shsms trunk card history if present.
+    try {
+      const cfg = await this.store.tenantAll(me.tenantId);
+      const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
+      let changed = false;
+      for (const t of trunks) {
+        if (!t) continue;
+        const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS';
+        if (!isShsms) continue;
+        if (Array.isArray(t.activated)) {
+          const next = t.activated.filter((x: any) => x && String(x.did || '').replace(/\D/g, '') !== did);
+          if (next.length !== t.activated.length) { t.activated = next; changed = true; }
+        }
+        if (String(t.did || '').replace(/\D/g, '') === did) {
+          const first = Array.isArray(t.activated) && t.activated[0] && t.activated[0].did
+            ? String(t.activated[0].did)
+            : '—';
+          t.did = first;
+          changed = true;
+        }
+      }
+      if (changed) await this.store.save('trunks', trunks, me, false);
+    } catch { /* non-fatal */ }
+    await this.tenants.reapply().catch(() => null);
+    this.tenants.resetTenantCache(me.tenantId);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
   }
 
   @Roles('admin')

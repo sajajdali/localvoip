@@ -9087,29 +9087,31 @@ export default function AppView({ vm }) {
                         <div style={{fontWeight: "600"}}>{t?.codec}</div>
                       </div>
                     </div>
-                    {(t?.showShsmsActivate) ? (<>
+                    {(t?.isShsms) ? (<>
                       <div style={{display: "flex", flexDirection: "column", gap: "10px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px", padding: "12px"}}>
-                        <div style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B"}}>{"فعال‌سازی شماره با کد shsms"}</div>
-                        <textarea value={t?.actCode} onChange={t?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#fff", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
-                        {(t?.needTenantPick) ? (<>
-                        <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600"}}>
-                          {"مستأجر مقصد"}
-                          <select value={t?.actTenant} onChange={t?.setActTenant} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#fff", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%"}}>
-                            <option value="">{"انتخاب مستأجر…"}</option>
-                            {(vm.vt?.tenants || []).map((tn, __i14) => <React.Fragment key={__i14}>
-                              <option value={tn?.id}>{tn?.label}</option>
+                        <div style={{display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", alignItems: "center"}}>
+                          <div style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B"}}>{"شماره‌های shsms"}</div>
+                          {(t?.openAddNumber) ? (<>
+                            <button onClick={t?.openAddNumber} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "7px 12px", borderRadius: "10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{"افزودن شماره"}</button>
+                          </>) : null}
+                        </div>
+                        {(t?.showShsmsActivate) ? (<>
+                          <textarea value={t?.actCode} onChange={t?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#fff", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
+                          <button onClick={t?.activate} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "9px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{t?.actBusyLabel}</button>
+                        </>) : null}
+                        {(t?.hasDidRows) ? (<>
+                          <div style={{display: "flex", flexDirection: "column", gap: "6px"}}>
+                            {(t?.didRows || []).map((row, __iDid) => <React.Fragment key={__iDid}>
+                              <div style={{display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "#fff", border: "1px solid #E3E8EF", borderRadius: "10px", padding: "8px 10px"}}>
+                                <span dir="ltr" style={{fontWeight: "800", fontSize: "14px", letterSpacing: "0.4px", color: "#0B2545"}}>{row?.did}</span>
+                                <button onClick={row?.del} style={{marginRight: "auto", border: "1px solid #f5c2c0", background: "#fdeceb", color: "#b42318", padding: "5px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit"}}>{"حذف"}</button>
+                              </div>
                             </React.Fragment>)}
-                          </select>
-                        </label>
-                        </>) : null}
-                        <button onClick={t?.activate} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "9px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{t?.actBusyLabel}</button>
-                        {(t?.hasActivated) ? (<>
-                          <div style={{fontSize: "11.5px", color: "#5B6B82", lineHeight: "1.7"}}>{"آخرین شماره‌ها: "}{t?.activatedText}</div>
-                        </>) : null}
+                          </div>
+                        </>) : (<>
+                          <div style={{fontSize: "11.5px", color: "#7A889C", lineHeight: "1.7"}}>{"هنوز شماره‌ای فعال نشده — کد را بچسبانید یا «افزودن شماره» را بزنید."}</div>
+                        </>)}
                       </div>
-                    </>) : null}
-                    {(t?.showAttachedOnly) ? (<>
-                      <div style={{fontSize: "12px", color: "#0A5C5B", background: "#E3F2F1", border: "1px solid #C7E6E3", borderRadius: "12px", padding: "10px 12px", lineHeight: "1.7", fontWeight: "600"}}>{"شماره shsms فعال: "}<span dir="ltr">{t?.activatedText}</span></div>
                     </>) : null}
                     <div style={{display: "flex", flexDirection: "column", gap: "5px"}}>
                       <div style={{display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#5B6B82"}}>
