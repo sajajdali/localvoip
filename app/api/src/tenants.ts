@@ -453,7 +453,7 @@ export class TenantsController {
     if (!password) throw new BadRequestException('کلمه عبور را وارد کنید');
     if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
 
-    // DID suffixes: primary required, optional extras (3 digits each → 31985XXX)
+    // Optional legacy DID suffixes (3 digits → 31985XXX). Preferred path: paste shsms activation code after create.
     const suffixes: string[] = [];
     const primary = String(b.didSuffix ?? b.suffix ?? '').replace(/\D/g, '');
     if (primary) suffixes.push(primary);
@@ -461,7 +461,6 @@ export class TenantsController {
       const s = String(x).replace(/\D/g, '');
       if (s && !suffixes.includes(s)) suffixes.push(s);
     }
-    if (!suffixes.length) throw new BadRequestException('سه رقم آخر شماره (۰۰۰ تا ۹۹۹) را وارد کنید');
     const dids = suffixes.map(s => didFromSuffix(s));
     for (const did of dids) {
       const other = await this.db.didAssignment.findUnique({
@@ -518,9 +517,11 @@ export class TenantsController {
     return {
       id: t.id, slug: t.slug, features, dids, planPeriod, planLabel: planLabel(planPeriod), priceToman, expiresAt,
       login: { url: 'https://voip.s8n.ir', username, password },
-      message: `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت · ورود در https://voip.s8n.ir`,
+      message: dids.length
+        ? `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت · ورود در https://voip.s8n.ir`
+        : `مستأجر «${name}» ساخته شد. شماره را با کد فعال‌سازی shsms (ترانک‌ها یا همین کارت) اضافه کنید · ورود در https://voip.s8n.ir`,
       userDids: dids,
-      userDidsLabel: `شماره‌های ${username}: ${didLabel}`,
+      userDidsLabel: dids.length ? `شماره‌های ${username}: ${didLabel}` : null,
     };
   }
 

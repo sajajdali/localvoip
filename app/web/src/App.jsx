@@ -589,7 +589,7 @@ class LiveApp extends React.Component {
     ];
     const TITLES = { vext: 'داخلی‌ها', vtrunk: 'ترانک‌ها', vqueue: 'صف‌ها', vivr: 'منوهای IVR', vsound: 'صداها', vroute: 'مسیرهای ورودی', vout: 'مسیرهای خروجی', vtime: 'شرایط و گروه‌های زمانی', vring: 'گروه زنگ', vfollow: 'دنبال‌کردن تماس', vblack: 'لیست سیاه', vsurvey: 'نظرسنجی بعد از تماس', vai: 'هوش مصنوعی', vbook: 'نوبت‌دهی تلفنی', vcrm: 'سامانه بیماران (نام تماس‌گیرنده)', vagent: 'دستیار هوشمند تلفنی', usage: 'مصرف توکن هوش مصنوعی', vapi: 'ارسال تماس‌ها (API)', vbackup: 'بکاپ و بازیابی' };
     TITLES.users = 'کاربران و دسترسی‌ها';
-    TITLES.tenants = 'مستأجرها و تخصیص DID';
+    TITLES.tenants = 'مستأجرها و شماره‌های shsms';
     TITLES.dids = 'فهرست کامل DID';
     TITLES.vvm = 'صندوق پیام صوتی';
     TITLES.vsms = 'پیامک';
@@ -3675,18 +3675,18 @@ class LiveApp extends React.Component {
   }
 
   /** Ensure logical shsms trunk exists, verify activation code with SHSMS, assign DID to tenant. */
-  async activateShsmsNumber(opts = {}) {
+      async activateShsmsNumber(opts = {}) {
     const code = String(opts.code || '').trim().replace(/\s+/g, '');
     const tenantId = String(opts.tenantId || '').trim();
-    if (!code) { this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
-    if (!tenantId) { this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
+    const quiet = !!opts.quiet;
+    if (!code) { if (!quiet) this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
+    if (!tenantId) { if (!quiet) this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
     if (this.state.shsmsActBusy) return null;
     this.setState({ shsmsActBusy: true });
     try {
       const r = await api('/trunks/shsms/activate', { code, tenantId, userId: opts.userId || undefined });
       if (r.trunks) this.applyRemote({ trunks: r.trunks });
       else if (Array.isArray(this.state.trunks)) {
-        // refresh trunks from ensure/activate side-effect via config reload path
         try {
           const cfg = await api('/bootstrap');
           if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
@@ -3696,15 +3696,16 @@ class LiveApp extends React.Component {
         shsmsActBusy: false,
         shsmsActCode: '',
         shsmsActTenant: tenantId,
-        form: null,
+        form: opts.keepForm ? this.state.form : null,
         trActCode: { ...(this.state.trActCode || {}), [opts.trunkId || 'tshsms']: '' },
       });
-      this.toast(r.message || ('شماره ' + (r.did || r.number || '') + ' افزوده شد'));
-      if (CAN('tenants')) this.loadTenants();
+      if (!quiet) this.toast(r.message || ('شماره ' + (r.did || r.number || '') + ' افزوده شد'));
+      if (CAN('tenants') && !opts.skipReload) this.loadTenants();
       return r;
     } catch (e) {
       this.setState({ shsmsActBusy: false });
-      this.toast(e.message || 'فعال‌سازی ناموفق بود');
+      if (!quiet) this.toast(e.message || 'فعال‌سازی ناموفق بود');
+      if (quiet) throw e;
       return null;
     }
   }
@@ -3861,7 +3862,7 @@ class LiveApp extends React.Component {
     ];
     const blankForm = () => ({
       mode: 'create', id: null, name: '', slug: '', defaultDest: '', username: '', password: '', userName: '',
-      didSuffix: '', note: '', planPeriod: '1m', priceToman: '500000',
+      didSuffix: '', actCode: '', note: '', planPeriod: '1m', priceToman: '500000',
       features: { ...((d && d.featureDefaults) || { booking: true, ivr: true, queues: true, exts: true, inbound: true, outbound: true, recordings: true }) },
       confirm: false, createdLogin: null,
     });
@@ -3915,7 +3916,7 @@ class LiveApp extends React.Component {
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#5FD0C2', letterSpacing: '.3px', marginBottom: 8 }}>Neuron · voip.s8n.ir</div>
                 <h1 style={{ margin: 0, fontSize: 28, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800, lineHeight: 1.45 }}>مدیریت مستأجرها</h1>
                 <p style={{ margin: '8px 0 0', fontSize: 13.5, color: '#C9D3E3', lineHeight: 1.8, maxWidth: 480 }}>
-                  تخصیص DID بازهٔ ۳۱۹۸۵، کاربران هر مستأجر، و ورود سریع به پنل آن‌ها — همه در یک صفحه.
+                  شماره‌ها از shsms با کد فعال‌سازی، کاربران هر مستأجر، و ورود سریع به پنل آن‌ها.
                 </p>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 18 }}>
                   <button type="button" onClick={() => this.setState({ tnForm: { ...blankForm(), defaultDest: (queues[0] && queues[0].id) || '' } })} style={btnPrimary}>مستأجر جدید</button>
@@ -3970,12 +3971,9 @@ class LiveApp extends React.Component {
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>شناسه انگلیسی (اختیاری)<input value={f.slug} onChange={e => setF({ slug: e.target.value })} dir="ltr" disabled={f.mode === 'edit'} style={{ ...inp, textAlign: 'left', opacity: f.mode === 'edit' ? 0.6 : 1 }} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>مقصد ورودی پیش‌فرض<select value={f.defaultDest} onChange={e => setF({ defaultDest: e.target.value })} style={inp}>{destOpts.map(o => <option key={o.id || 'x'} value={o.id}>{o.label}</option>)}</select></label>
                 {f.mode === 'create' && (
-                  <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    شماره DID (۳۱۹۸۵ + سه رقم)
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span dir="ltr" style={{ fontWeight: 700, letterSpacing: 1 }}>31985</span>
-                      <input value={f.didSuffix} onChange={e => setF({ didSuffix: e.target.value.replace(/\D/g, '').slice(0, 3) })} dir="ltr" placeholder="007" maxLength={3} style={{ ...inp, width: 72, textAlign: 'left' }} />
-                    </div>
+                  <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4, gridColumn: '1 / -1' }}>
+                    کد فعال‌سازی shsms (اختیاری — یا بعداً از کارت مستأجر)
+                    <textarea value={f.actCode || ''} onChange={e => setF({ actCode: e.target.value })} rows={2} dir="ltr" placeholder="کد ۶۴ کاراکتری خرید/تخصیص از پنل shsms" style={{ ...inp, textAlign: 'left', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12, resize: 'vertical', lineHeight: 1.6 }} />
                   </label>
                 )}
               </div>
@@ -4035,7 +4033,7 @@ class LiveApp extends React.Component {
               {f.mode === 'create' && (
                 <label style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, color: '#3A4A63' }}>
                   <input type="checkbox" checked={!!f.confirm} onChange={e => setF({ confirm: e.target.checked })} />
-                  اطلاعات ورود و شماره DID را بررسی کردم و تأیید می‌کنم
+                  اطلاعات ورود را بررسی کردم؛ شماره را با کد shsms اضافه می‌کنم
                 </label>
               )}
 
@@ -4047,12 +4045,20 @@ class LiveApp extends React.Component {
                       const r = await api('/tenants', {
                         name: f.name, slug: f.slug || undefined, defaultDest: f.defaultDest,
                         username: f.username, password: f.password, userName: f.userName || f.name,
-                        didSuffix: f.didSuffix, features: f.features, planPeriod: f.planPeriod,
+                        features: f.features, planPeriod: f.planPeriod,
                         priceToman: Number(f.priceToman || 0), note: f.note,
                       });
-                      this.setState({ tnForm: { ...f, createdLogin: r.login } });
+                      const code = String(f.actCode || '').trim().replace(/\s+/g, '');
+                      let msg = r.message || 'ساخته شد';
+                      if (code && r.id) {
+                        try {
+                          const a = await this.activateShsmsNumber({ code, tenantId: r.id, trunkId: 'tshsms', quiet: true, skipReload: true, keepForm: true });
+                          if (a && a.message) msg = (r.message || 'ساخته شد') + ' · ' + a.message;
+                        } catch (ae) { msg = (r.message || 'ساخته شد') + ' · فعال‌سازی شماره: ' + (ae.message || 'ناموفق'); }
+                      }
+                      this.setState({ tnForm: { ...f, createdLogin: r.login, actCode: '' } });
                       this.loadTenants();
-                      this.toast(r.message || 'ساخته شد');
+                      this.toast(msg);
                     } else {
                       await api('/tenants/' + f.id, {
                         name: f.name, defaultDest: f.defaultDest, note: f.note,
@@ -4127,12 +4133,14 @@ class LiveApp extends React.Component {
                 </div>
                 <div style={{ padding: '14px 18px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های DID و کاربر</div>
-                  {(t.dids || []).length === 0 && <div style={{ fontSize: 12, color: '#7A889C' }}>هنوز شماره‌ای به این مستأجر تخصیص نشده.</div>}
+                  <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های shsms و کاربر</div>
+                  <div style={{ fontSize: 12, color: '#5B6B82', lineHeight: 1.8 }}>شماره از پنل shsms خریده/تخصیص می‌شود؛ کد فعال‌سازی را اینجا بچسبانید تا به این مستأجر وصل شود.</div>
+                  {(t.dids || []).length === 0 && <div style={{ fontSize: 12, color: '#7A889C' }}>هنوز شماره‌ای از shsms برای این مستأجر فعال نشده.</div>}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {(t.dids || []).map(x => (
                       <div key={x.did} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fff', border: '1px solid #E3E8EF', borderRadius: 10, padding: '8px 10px' }}>
                         <span dir="ltr" style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.5 }}>{x.did}</span>
+                        <span style={{ fontSize: 11, color: '#0A5C5B', fontWeight: 700, background: '#E3F2F1', padding: '2px 8px', borderRadius: 999 }}>{x.note && String(x.note).includes('shsms') ? 'shsms' : 'DID'}</span>
                         <span style={{ fontSize: 12, color: x.username ? '#0A5C5B' : '#B54708', fontWeight: 700 }}>
                           {x.username ? ('→ کاربر ' + x.username + (x.userName ? ' (' + x.userName + ')' : '')) : '→ بدون کاربر'}
                         </span>
@@ -4172,29 +4180,36 @@ class LiveApp extends React.Component {
                       ))}
                     </div>
                   )}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span dir="ltr" style={{ fontWeight: 700 }}>31985</span>
-                  <input value={(s.tnDidSuffix && s.tnDidSuffix[t.id]) || ''} onChange={e => this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: e.target.value.replace(/\D/g, '').slice(0, 3) } })} placeholder="007" dir="ltr" maxLength={3} style={{ padding: 8, borderRadius: 10, width: 64, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
-                  <select
-                    value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
-                    onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
-                    style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
-                  >
-                    <option value="">کاربر (اختیاری)</option>
-                    {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
-                  </select>
-                  <button type="button" onClick={async () => {
-                    const suf = (s.tnDidSuffix && s.tnDidSuffix[t.id]) || '';
-                    const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
-                    try {
-                      const r = await api('/tenants/' + t.id + '/dids', { didSuffix: suf, userId: userId || undefined });
-                      this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
-                      this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: '' } });
-                      this.loadTenants();
-                    } catch (e) { this.toast(e.message); }
-                  }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>تخصیص DID</button>
-                  <span style={{ fontSize: 11, color: '#7A889C' }}>آزاد: {(d.freeSample || []).slice(0, 5).join(' · ') || '—'}</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
+                    <textarea
+                      value={(s.tnActCode && s.tnActCode[t.id]) || ''}
+                      onChange={e => this.setState({ tnActCode: { ...(s.tnActCode || {}), [t.id]: e.target.value } })}
+                      rows={2}
+                      dir="ltr"
+                      placeholder="کد فعال‌سازی ۶۴ کاراکتری shsms"
+                      style={{ padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12, textAlign: 'left', resize: 'vertical', lineHeight: 1.6, background: '#fff' }}
+                    />
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <select
+                        value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
+                        onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
+                        style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
+                      >
+                        <option value="">کاربر (اختیاری)</option>
+                        {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
+                      </select>
+                      <button type="button" onClick={async () => {
+                        const code = (s.tnActCode && s.tnActCode[t.id]) || '';
+                        const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
+                        const r = await this.activateShsmsNumber({ code, tenantId: t.id, userId: userId || undefined, trunkId: 'tshsms' });
+                        if (r) {
+                          this.setState({ tnActCode: { ...(s.tnActCode || {}), [t.id]: '' } });
+                          this.loadTenants();
+                        }
+                      }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>فعال‌سازی کد shsms</button>
+                      <button type="button" onClick={() => this.setState({ page: 'vtrunk', form: null })} style={{ border: '1px solid #C7E6E3', background: '#E3F2F1', color: '#0A5C5B', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>ترانک shsms</button>
+                    </div>
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
                   <input value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].username) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), username: e.target.value } } })} placeholder="کاربر جدید" dir="ltr" style={{ padding: 8, borderRadius: 10, width: 120, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
@@ -4211,7 +4226,7 @@ class LiveApp extends React.Component {
               </article>
             );
           })}
-          {!tenants.length && <div style={{ color: '#5B6B82', padding: 20, background: '#fff', borderRadius: 16, border: '1px dashed #E3E8EF' }}>هنوز مستأجری ساخته نشده. با فرم بالا بسازید؛ شماره به شکل ۳۱۹۸۵ + سه رقم است.</div>}
+          {!tenants.length && <div style={{ color: '#5B6B82', padding: 20, background: '#fff', borderRadius: 16, border: '1px dashed #E3E8EF' }}>هنوز مستأجری ساخته نشده. با فرم بالا بسازید؛ شماره را بعداً با کد فعال‌سازی shsms وصل کنید.</div>}
         </div>
       </div>
     );
