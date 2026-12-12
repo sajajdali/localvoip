@@ -3715,6 +3715,104 @@ class LiveApp extends React.Component {
     }
   }
 
+  /** Open modal to paste an shsms activation code and assign the DID (admin + tenant user). */
+  openShsmsActModal(opts = {}) {
+    const tenantId = String(opts.tenantId || ME.tenantId || '').trim();
+    if (!tenantId) { this.toast('مستأجر مقصد مشخص نیست'); return; }
+    this.setState({
+      shsmsModal: {
+        tenantId,
+        tenantName: opts.tenantName || '',
+        users: Array.isArray(opts.users) ? opts.users : [],
+        userId: opts.userId || '',
+        code: '',
+        busy: false,
+        err: '',
+      },
+    });
+  }
+
+  renderShsmsActModal() {
+    const m = this.state.shsmsModal;
+    if (!m) return null;
+    const set = (o) => this.setState({ shsmsModal: { ...m, ...o } });
+    const close = () => { if (!m.busy) this.setState({ shsmsModal: null }); };
+    const submit = async () => {
+      const code = String(m.code || '').trim().replace(/\s+/g, '');
+      if (!code) { set({ err: 'کد فعال‌سازی shsms را بچسبانید' }); return; }
+      set({ busy: true, err: '' });
+      try {
+        const r = await this.activateShsmsNumber({
+          code, tenantId: m.tenantId, userId: m.userId || undefined, trunkId: 'tshsms', quiet: true, skipReload: true,
+        });
+        this.setState({ shsmsModal: null });
+        this.toast((r && r.message) || 'شماره افزوده شد');
+        if (CAN('tenants')) this.loadTenants();
+        if (ME.tenantId) this.loadAccount();
+      } catch (e) {
+        set({ busy: false, err: e.message || 'فعال‌سازی ناموفق بود' });
+      }
+    };
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={close}
+        style={{ position: 'fixed', inset: 0, zIndex: 240, background: 'rgba(11,37,69,.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div
+          onClick={e => e.stopPropagation()}
+          style={{ width: '100%', maxWidth: 460, background: '#fff', borderRadius: 20, padding: '22px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 17, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>افزودن شماره با کد shsms</div>
+            <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 6, lineHeight: 1.85 }}>
+              کد ۶۴ کاراکتری را از پنل shsms بچسبانید
+              {m.tenantName ? <> تا شماره به «<b>{m.tenantName}</b>» تخصیص داده شود</> : ' تا شماره به حساب شما تخصیص داده شود'}
+              .
+            </div>
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#5B6B82', fontWeight: 600 }}>
+            کد فعال‌سازی
+            <textarea
+              value={m.code || ''}
+              onChange={e => set({ code: e.target.value, err: '' })}
+              rows={3}
+              dir="ltr"
+              autoFocus
+              placeholder="کد ۶۴ کاراکتری را اینجا بچسبانید"
+              disabled={!!m.busy}
+              style={{ border: '1px solid #E3E8EF', borderRadius: 12, padding: '10px 12px', background: '#F7F9FC', fontSize: 12, color: '#16213A', outline: 'none', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', resize: 'vertical', lineHeight: 1.6, textAlign: 'left' }}
+            />
+          </label>
+          {(m.users || []).length > 0 ? (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#5B6B82', fontWeight: 600 }}>
+              کاربر (اختیاری)
+              <select
+                value={m.userId || ''}
+                onChange={e => set({ userId: e.target.value })}
+                disabled={!!m.busy}
+                style={{ border: '1px solid #E3E8EF', borderRadius: 10, padding: '9px 12px', background: '#fff', fontSize: 13, fontFamily: 'inherit', color: '#16213A' }}
+              >
+                <option value="">بدون کاربر</option>
+                {m.users.map(u => <option key={u.id} value={u.id}>{u.username}{u.active === false ? ' (غیرفعال)' : ''}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {m.err ? <div style={{ fontSize: 12.5, color: '#b42318', background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 10, padding: '8px 10px', lineHeight: 1.7 }}>{m.err}</div> : null}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            <button type="button" disabled={!!m.busy} onClick={submit} style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#0A5C5B)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13, opacity: m.busy ? 0.75 : 1 }}>
+              {m.busy ? 'در حال تأیید…' : 'تأیید و تخصیص شماره'}
+            </button>
+            <button type="button" disabled={!!m.busy} onClick={close} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ---- click-to-call: the chosen extension rings first, then the patient is dialled (AMI Originate) ----
   async originate(p) {
     if (this.state.call) { this.toast('یک تماس در حال برقراری است'); return; }
@@ -3867,7 +3965,7 @@ class LiveApp extends React.Component {
     ];
     const blankForm = () => ({
       mode: 'create', id: null, name: '', slug: '', defaultDest: '', username: '', password: '', userName: '',
-      didSuffix: '', actCode: '', note: '', planPeriod: '1m', priceToman: '500000',
+      didSuffix: '', note: '', planPeriod: '1m', priceToman: '500000',
       features: { ...((d && d.featureDefaults) || { booking: true, ivr: true, queues: true, exts: true, inbound: true, outbound: true, recordings: true }) },
       confirm: false, createdLogin: null,
     });
@@ -3964,7 +4062,10 @@ class LiveApp extends React.Component {
                 نام کاربری: <b dir="ltr">{f.createdLogin.username}</b><br />
                 رمز: <b dir="ltr">{f.createdLogin.password}</b>
               </div>
-              <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ marginTop: 12, border: 'none', background: '#0B2545', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id || (f.createdLogin && f.createdLogin.tenantId), tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ border: '1px solid #9FCFCC', background: '#fff', color: '#0B2545', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              </div>
             </div>
           )}
 
@@ -3975,13 +4076,13 @@ class LiveApp extends React.Component {
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام سازمان<input value={f.name} onChange={e => setF({ name: e.target.value })} style={inp} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>شناسه انگلیسی (اختیاری)<input value={f.slug} onChange={e => setF({ slug: e.target.value })} dir="ltr" disabled={f.mode === 'edit'} style={{ ...inp, textAlign: 'left', opacity: f.mode === 'edit' ? 0.6 : 1 }} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>مقصد ورودی پیش‌فرض<select value={f.defaultDest} onChange={e => setF({ defaultDest: e.target.value })} style={inp}>{destOpts.map(o => <option key={o.id || 'x'} value={o.id}>{o.label}</option>)}</select></label>
-                {f.mode === 'create' && (
-                  <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4, gridColumn: '1 / -1' }}>
-                    کد فعال‌سازی shsms (اختیاری — یا بعداً از کارت مستأجر)
-                    <textarea value={f.actCode || ''} onChange={e => setF({ actCode: e.target.value })} rows={2} dir="ltr" placeholder="کد ۶۴ کاراکتری خرید/تخصیص از پنل shsms" style={{ ...inp, textAlign: 'left', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12, resize: 'vertical', lineHeight: 1.6 }} />
-                  </label>
-                )}
               </div>
+              {f.mode === 'edit' && f.id ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id, tenantName: f.name, users: (tenants.find(x => x.id === f.id) || {}).users || [] })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                  <span style={{ fontSize: 12, color: '#5B6B82' }}>پنجرهٔ چسباندن کد فعال‌سازی باز می‌شود</span>
+                </div>
+              ) : null}
 
               {f.mode === 'create' && (
                 <div>
@@ -4038,7 +4139,7 @@ class LiveApp extends React.Component {
               {f.mode === 'create' && (
                 <label style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, color: '#3A4A63' }}>
                   <input type="checkbox" checked={!!f.confirm} onChange={e => setF({ confirm: e.target.checked })} />
-                  اطلاعات ورود را بررسی کردم؛ شماره را با کد shsms اضافه می‌کنم
+                  اطلاعات ورود را بررسی کردم؛ بعد از ساخت می‌توانم شماره را با کد shsms اضافه کنم
                 </label>
               )}
 
@@ -4053,17 +4154,10 @@ class LiveApp extends React.Component {
                         features: f.features, planPeriod: f.planPeriod,
                         priceToman: Number(f.priceToman || 0), note: f.note,
                       });
-                      const code = String(f.actCode || '').trim().replace(/\s+/g, '');
-                      let msg = r.message || 'ساخته شد';
-                      if (code && r.id) {
-                        try {
-                          const a = await this.activateShsmsNumber({ code, tenantId: r.id, trunkId: 'tshsms', quiet: true, skipReload: true, keepForm: true });
-                          if (a && a.message) msg = (r.message || 'ساخته شد') + ' · ' + a.message;
-                        } catch (ae) { msg = (r.message || 'ساخته شد') + ' · فعال‌سازی شماره: ' + (ae.message || 'ناموفق'); }
-                      }
-                      this.setState({ tnForm: { ...f, createdLogin: r.login, actCode: '' } });
+                      this.setState({ tnForm: { ...f, id: r.id, createdLogin: { ...(r.login || {}), tenantId: r.id } } });
                       this.loadTenants();
-                      this.toast(msg);
+                      this.toast(r.message || 'ساخته شد');
+                      this.openShsmsActModal({ tenantId: r.id, tenantName: f.name });
                     } else {
                       await api('/tenants/' + f.id, {
                         name: f.name, defaultDest: f.defaultDest, note: f.note,
@@ -4138,8 +4232,11 @@ class LiveApp extends React.Component {
                 </div>
                 <div style={{ padding: '14px 18px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های shsms و کاربر</div>
-                  <div style={{ fontSize: 12, color: '#5B6B82', lineHeight: 1.8 }}>شماره از پنل shsms خریده/تخصیص می‌شود؛ کد فعال‌سازی را اینجا بچسبانید تا به این مستأجر وصل شود.</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های shsms و کاربر</div>
+                    <button type="button" onClick={() => this.openShsmsActModal({ tenantId: t.id, tenantName: t.name, users: t.users || [] })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '7px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>افزودن شماره</button>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#5B6B82', lineHeight: 1.8 }}>شماره از پنل shsms با کد فعال‌سازی اضافه می‌شود.</div>
                   {(t.dids || []).length === 0 && <div style={{ fontSize: 12, color: '#7A889C' }}>هنوز شماره‌ای از shsms برای این مستأجر فعال نشده.</div>}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {(t.dids || []).map(x => (
@@ -4185,36 +4282,6 @@ class LiveApp extends React.Component {
                       ))}
                     </div>
                   )}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
-                    <textarea
-                      value={(s.tnActCode && s.tnActCode[t.id]) || ''}
-                      onChange={e => this.setState({ tnActCode: { ...(s.tnActCode || {}), [t.id]: e.target.value } })}
-                      rows={2}
-                      dir="ltr"
-                      placeholder="کد فعال‌سازی ۶۴ کاراکتری shsms"
-                      style={{ padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12, textAlign: 'left', resize: 'vertical', lineHeight: 1.6, background: '#fff' }}
-                    />
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <select
-                        value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
-                        onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
-                        style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
-                      >
-                        <option value="">کاربر (اختیاری)</option>
-                        {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
-                      </select>
-                      <button type="button" onClick={async () => {
-                        const code = (s.tnActCode && s.tnActCode[t.id]) || '';
-                        const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
-                        const r = await this.activateShsmsNumber({ code, tenantId: t.id, userId: userId || undefined, trunkId: 'tshsms' });
-                        if (r) {
-                          this.setState({ tnActCode: { ...(s.tnActCode || {}), [t.id]: '' } });
-                          this.loadTenants();
-                        }
-                      }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>فعال‌سازی کد shsms</button>
-                      <button type="button" onClick={() => this.setState({ page: 'vtrunk', form: null })} style={{ border: '1px solid #C7E6E3', background: '#E3F2F1', color: '#0A5C5B', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>ترانک shsms</button>
-                    </div>
-                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
                   <input value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].username) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), username: e.target.value } } })} placeholder="کاربر جدید" dir="ltr" style={{ padding: 8, borderRadius: 10, width: 120, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
@@ -4231,7 +4298,7 @@ class LiveApp extends React.Component {
               </article>
             );
           })}
-          {!tenants.length && <div style={{ color: '#5B6B82', padding: 20, background: '#fff', borderRadius: 16, border: '1px dashed #E3E8EF' }}>هنوز مستأجری ساخته نشده. با فرم بالا بسازید؛ شماره را بعداً با کد فعال‌سازی shsms وصل کنید.</div>}
+          {!tenants.length && <div style={{ color: '#5B6B82', padding: 20, background: '#fff', borderRadius: 16, border: '1px dashed #E3E8EF' }}>هنوز مستأجری ساخته نشده. با فرم بالا بسازید؛ سپس از پنجرهٔ «افزودن شماره» کد shsms را بچسبانید.</div>}
         </div>
       </div>
     );
@@ -4365,9 +4432,12 @@ class LiveApp extends React.Component {
           </div>
 
           <div style={{ background: '#fff', border: '1px solid #9FCFCC', borderRadius: 16, padding: 18 }}>
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>شماره‌های من (DID)</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontWeight: 800 }}>شماره‌های من (DID)</div>
+              <button type="button" onClick={() => this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: t.name || '' })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>افزودن شماره با کد shsms</button>
+            </div>
             <div style={{ fontSize: 12.5, color: '#5B6B82', lineHeight: 1.9, marginBottom: 12 }}>
-              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای تست واقعی بدون خط بیرونی، پایین «تماس آزمایشی ورودی» را بزنید یا از داخلی کد <b dir="ltr">*88</b>+DID را بگیرید.
+              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای افزودن شماره، کد فعال‌سازی را از پنل shsms بچسبانید.
             </div>
             {(d.dids || []).length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -4386,7 +4456,7 @@ class LiveApp extends React.Component {
                 ))}
               </div>
             ) : (
-              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای به این مستأجر تخصیص داده نشده است. از مدیر سامانه بخواهید DID اختصاص دهد.</div>
+              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای تخصیص داده نشده. با دکمه بالا کد فعال‌سازی shsms را بچسبانید.</div>
             )}
           </div>
 
@@ -4537,6 +4607,7 @@ class LiveApp extends React.Component {
       <>
         {this.renderImpersonationBar()}
         {body}
+        {this.renderShsmsActModal()}
       </>
     );
   }
