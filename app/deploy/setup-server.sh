@@ -32,6 +32,9 @@ CLINIC_API_TOKEN=
 CLINIC_LOOKUP_PATH=/patients?mobile={phone}
 # Persian speech-to-text service (POST multipart file -> {text, confidence}). Empty = AI analysis pending.
 STT_URL=
+# SHSMS call-number activation (same secret as SHSMS VOIP_ACTIVATION_SECRET):
+VOIP_ACTIVATION_SECRET=
+SHSMS_VOIP_BASE_URL=http://127.0.0.1:18765
 ENV
   chmod 640 $ETC/api.env; chgrp asterisk $ETC/api.env
 fi
