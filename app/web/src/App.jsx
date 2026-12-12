@@ -173,7 +173,10 @@ class LiveApp extends React.Component {
     if (s.page === 'bsurvey' && (prev.page !== 'bsurvey' || prev.bsRange !== s.bsRange)) this.loadBookingSurveys();
     if (s.page === 'users' && prev.page !== 'users') this.loadUsers();
     if (s.page === 'tenants' && prev.page !== 'tenants') this.loadTenants();
-    if (s.page === 'vtrunk' && prev.page !== 'vtrunk' && CAN('tenants')) this.loadTenants();
+    if (s.page === 'vtrunk' && prev.page !== 'vtrunk') {
+      if (CAN('tenants')) this.loadTenants();
+      if (ME.tenantId) this.loadAccount();
+    }
     if (s.page === 'dids' && (prev.page !== 'dids' || prev.didInvStatus !== s.didInvStatus || prev.didInvPage !== s.didInvPage || prev.didInvTick !== s.didInvTick)) this.loadDidInventory();
     if (s.page === 'account' && prev.page !== 'account') this.loadAccount();
     if (s.page === 'creports' && prev.page !== 'creports') this.loadCReports();
@@ -3702,6 +3705,7 @@ class LiveApp extends React.Component {
       });
       if (!quiet) this.toast(r.message || ('شماره ' + (r.did || r.number || '') + ' افزوده شد'));
       if (CAN('tenants') && !opts.skipReload) this.loadTenants();
+      if (ME.tenantId) this.loadAccount();
       return r;
     } catch (e) {
       this.setState({ shsmsActBusy: false });
@@ -4829,29 +4833,36 @@ export default class App extends LiveApp {
   const needTenantPick=!ME.tenantId;
   const shsmsTenants=needTenantPick?((s.tenantsData&&s.tenantsData.tenants)||[]).map(t=>({id:t.id,label:t.name+(t.active?'':' (غیرفعال)')})):[];
   const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
+  const tenantDidList=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
+  const tenantHasShsmsNumber=!!(ME.tenantId&&tenantDidList.length);
+  const formShowShsmsActivate=formIsShsms&&!tenantHasShsmsNumber;
   const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
    isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
-   formTitle:formIsShsms?'ترانک shsms · فعال‌سازی شماره':'ترانک جدید',
-   saveLabel:formIsShsms?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):'ذخیره',
-   actHint:formIsShsms?(needTenantPick?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید و مستأجر را انتخاب کنید تا شماره ۳۱۹۸۵ افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.':'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره ۳۱۹۸۵ به حساب شما افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.'):'',
+   showShsmsActivate:formShowShsmsActivate,
+   formTitle:formIsShsms?(tenantHasShsmsNumber?'ترانک shsms':'ترانک shsms · فعال‌سازی شماره'):'ترانک جدید',
+   saveLabel:formShowShsmsActivate?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):(formIsShsms?'ذخیره ترانک shsms':'ذخیره'),
+   actHint:formShowShsmsActivate?(needTenantPick?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید و مستأجر را انتخاب کنید تا شماره ۳۱۹۸۵ افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.':'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره ۳۱۹۸۵ به حساب شما افزوده شود. بدون کد هم می‌توانید فقط ترانک shsms را ذخیره کنید.'):'',
    actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
    setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
    tenants:shsmsTenants,
    add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
    addShsms:()=>{
      const exists=(s.trunks||[]).some(t=>t.id==='tshsms'||isShsmsName(t.name));
-     if(exists){this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;}
+     if(exists){
+       if(tenantHasShsmsNumber){this.toast('ترانک shsms و شماره شما از قبل فعال است');set({page:'vtrunk',form:null});return;}
+       this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;
+     }
      set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:defaultActTenant});
    },
    save:async()=>{
      if(!fm.name)return;
      if(formIsShsms){
        const code=String(s.shsmsActCode||'').trim();
-       if(code){this.activateShsmsNumber({code,tenantId:defaultActTenant,trunkId:'tshsms'});return;}
+       if(code&&!tenantHasShsmsNumber){this.activateShsmsNumber({code,tenantId:defaultActTenant,trunkId:'tshsms'});return;}
        try{
          const r=await api('/trunks/shsms/ensure',{});
          if(r.trunks)this.applyRemote({trunks:r.trunks});
-         set({form:null});this.toast('ترانک shsms ذخیره شد؛ کد فعال‌سازی را روی کارت بچسبانید');
+         set({form:null});this.toast(tenantHasShsmsNumber?'ترانک shsms ذخیره شد':'ترانک shsms ذخیره شد؛ کد فعال‌سازی را روی کارت بچسبانید');
        }catch(e){this.toast(e.message||'ذخیره ترانک shsms ناموفق بود');}
        return;
      }
@@ -4862,7 +4873,14 @@ export default class App extends LiveApp {
    cards:s.trunks.map(t=>{
      const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
      const activated=Array.isArray(t.activated)?t.activated:[];
-     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick,
+     const trunkDid=String(t.did||'').replace(/\D/g,'');
+     const trunkHasDid=!!(trunkDid&&trunkDid!==''&&String(t.did).trim()!=='—');
+     const hasAttached=tenantHasShsmsNumber||activated.length>0||trunkHasDid;
+     const showShsmsActivate=shsms&&!(ME.tenantId&&hasAttached);
+     const attachedText=tenantDidList.map(d=>d.did||d).filter(Boolean).slice(0,5).join(' · ')
+       ||activated.slice(0,5).map(a=>a.did).filter(Boolean).join(' · ')
+       ||(trunkHasDid?String(t.did):'');
+     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick,showShsmsActivate,
       stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
       w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
       tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),del:()=>upd('trunks',l=>l.filter(x=>x.id!==t.id)),
@@ -4873,8 +4891,9 @@ export default class App extends LiveApp {
       setActTenant:e=>set({shsmsActTenant:e.target.value}),
       actBusyLabel:s.shsmsActBusy?'در حال تأیید…':'تأیید کد و افزودن شماره',
       activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:defaultActTenant,trunkId:t.id}),
-      hasActivated:activated.length>0,
-      activatedText:activated.slice(0,5).map(a=>a.did).filter(Boolean).join(' · ')||'—'};
+      hasActivated:!!(activated.length||tenantHasShsmsNumber||trunkHasDid),
+      activatedText:attachedText||'—',
+      showAttachedOnly:shsms&&!showShsmsActivate&&!!(activated.length||tenantHasShsmsNumber||trunkHasDid)};
    })};
   const vq={formOpen:fm.kind==='queue',f:fm,set:setFm,cancel,strats:Object.keys(STRAT).map(k=>({id:k,label:STRAT[k]})),sounds:sndOpts,dests:this.mkDests(s),
    add:openF('queue',{name:'',num:String(Math.max(499,...s.vqs.map(q=>+q.num))+1),strat:'ringall'}),

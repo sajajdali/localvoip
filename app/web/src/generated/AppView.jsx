@@ -8992,7 +8992,7 @@ export default function AppView({ vm }) {
                       {"نام ترانک"}
                       <input value={vm.vt?.f?.name} onChange={vm.vt?.set?.name} placeholder="مثلاً shsms یا خط مخابرات" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
                     </label>
-                    {(vm.vt?.isShsms) ? (<>
+                    {(vm.vt?.showShsmsActivate) ? (<>
                       <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0", gridColumn: "1/-1"}}>
                         {"کد فعال‌سازی shsms"}
                         <textarea value={vm.vt?.actCode} onChange={vm.vt?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را از پنل shsms اینجا بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#F7F9FC", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", minWidth: "0", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
@@ -9087,7 +9087,7 @@ export default function AppView({ vm }) {
                         <div style={{fontWeight: "600"}}>{t?.codec}</div>
                       </div>
                     </div>
-                    {(t?.isShsms) ? (<>
+                    {(t?.showShsmsActivate) ? (<>
                       <div style={{display: "flex", flexDirection: "column", gap: "10px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px", padding: "12px"}}>
                         <div style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B"}}>{"فعال‌سازی شماره با کد shsms"}</div>
                         <textarea value={t?.actCode} onChange={t?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#fff", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
@@ -9107,6 +9107,9 @@ export default function AppView({ vm }) {
                           <div style={{fontSize: "11.5px", color: "#5B6B82", lineHeight: "1.7"}}>{"آخرین شماره‌ها: "}{t?.activatedText}</div>
                         </>) : null}
                       </div>
+                    </>) : null}
+                    {(t?.showAttachedOnly) ? (<>
+                      <div style={{fontSize: "12px", color: "#0A5C5B", background: "#E3F2F1", border: "1px solid #C7E6E3", borderRadius: "12px", padding: "10px 12px", lineHeight: "1.7", fontWeight: "600"}}>{"شماره shsms فعال: "}<span dir="ltr">{t?.activatedText}</span></div>
                     </>) : null}
                     <div style={{display: "flex", flexDirection: "column", gap: "5px"}}>
                       <div style={{display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#5B6B82"}}>
