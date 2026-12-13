@@ -28,9 +28,10 @@ import { BillingController, BillingService } from './billing';
 import { CallEventsService } from './callevents';
 import { BookingCallsController, BookingController, BookingReportController, BookingService, BookingSurveysController } from './booking';
 import { LocalVoipController } from './booking-local-voip';
+import { ShsmsActivationController, ShsmsActivationService } from './shsms-activation';
 
 @Module({
-  controllers: [AuthController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController],
-  providers: [PrismaService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, BookingService, BillingService, TenantsService, CallEventsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
+  controllers: [AuthController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController, ShsmsActivationController],
+  providers: [PrismaService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, BookingService, BillingService, TenantsService, ShsmsActivationService, CallEventsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

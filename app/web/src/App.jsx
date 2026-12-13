@@ -17,11 +17,12 @@ let SECTIONS = [];
 const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'reports', creports: 'calls', bookings: 'bookings', breport: 'reports', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', storagePkgs: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
 const VOIP_SECTIONS = ['vext', 'vtrunk', 'vqueue', 'vivr', 'vsound', 'vroute', 'vout', 'vtime', 'vring', 'vfollow', 'vblack', 'vsurvey', 'vvm'];
 const SETTING_SECTIONS = [...VOIP_SECTIONS, 'vai', 'vbook', 'vcrm', 'vapi', 'vsms', 'billing', 'usage', 'vbackup', 'sys', 'users', 'tenants'];
-const PLATFORM_SECTIONS = new Set(['vtrunk', 'tenants', 'vbackup', 'billing', 'usage', 'sys']);
+const PLATFORM_SECTIONS = new Set(['tenants', 'vbackup', 'billing', 'usage', 'sys']);
 /** Temporarily hidden for everyone (tenant + platform): AI phone receptionist UI. Other AI (تحلیل / مدل) stays. */
 const HIDDEN_SECTIONS = new Set(['vagent', 'aiconv']);
 const CAN = (section, action = 'view') => {
   if (HIDDEN_SECTIONS.has(section)) return false;
+  if (section === 'vtrunk') return true; // every signed-in user manages trunks
   if (ME.tenantId && PLATFORM_SECTIONS.has(section)) return false;
   if (ME.role === 'admin' && !ME.tenantId) return true;
   return !!(ME.perms && ME.perms[section] && ME.perms[section].includes(action));
@@ -182,7 +183,98 @@ class LiveApp extends React.Component {
       this.remote = false;
       if (this.parseRouteHash()) this.applyRouteFromHash();
       else this.syncHashToLocation();
+      this.maybeShowTrunkOnboarding(st.trunks);
     });
+  }
+
+  /** Empty logical shsms card with no activated DID — not a real trunk yet. */
+  isEmptyShsmsPlaceholder(t) {
+    if (!t) return false;
+    const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!shsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some(x => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
+  tenantHasRealTrunk(trunks) {
+    const list = Array.isArray(trunks) ? trunks : [];
+    if (list.some(t => t && !this.isEmptyShsmsPlaceholder(t))) return true;
+    const dids = (this.tenantInfo && this.tenantInfo.dids)
+      || (this.state.accountData && this.state.accountData.dids)
+      || [];
+    return Array.isArray(dids) && dids.length > 0;
+  }
+
+  /** First-login tutorial when a tenant has no real trunks / numbers yet. */
+  maybeShowTrunkOnboarding(trunks) {
+    if (!ME.tenantId) return;
+    const list = Array.isArray(trunks) ? trunks : (this.state.trunks || []);
+    if (this.tenantHasRealTrunk(list)) return;
+    const key = 'cc.onboard.trunk.' + ME.tenantId;
+    try { if (localStorage.getItem(key) === '1') return; } catch (_) { /* ignore */ }
+    this.setState({ trunkOnboard: { step: 0 } });
+  }
+
+  dismissTrunkOnboarding(opts = {}) {
+    const key = 'cc.onboard.trunk.' + (ME.tenantId || 'x');
+    try { localStorage.setItem(key, '1'); } catch (_) { /* ignore */ }
+    this.setState({ trunkOnboard: null });
+    if (opts.goTrunks) {
+      this.setState({ page: 'vtrunk', form: null, voipOpen: true });
+      // Explicit user CTA — create the logical card, then open add-number modal.
+      this.ensureTenantShsmsTrunk().then(() => {
+        this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: (this.tenantInfo && this.tenantInfo.name) || '' });
+      });
+    }
+  }
+
+  renderTrunkOnboarding() {
+    const o = this.state.trunkOnboard;
+    if (!o || !ME.tenantId) return null;
+    const steps = [
+      { t: 'ترانک shsms بسازید', d: 'از تنظیمات VoIP → ترانک‌ها، دکمه «ترانک shsms» را بزنید تا خط منطقی shsms برای حساب شما آماده شود.' },
+      { t: 'کد فعال‌سازی را بچسبانید', d: 'کد ۶۴ کاراکتری را از پنل shsms کپی کنید و با «افزودن شماره» روی کارت ترانک (یا همین راهنما) بچسبانید تا شماره ۳۱۹۸۵ وصل شود.' },
+      { t: 'شماره را مدیریت کنید', d: 'بعد از فعال‌سازی می‌توانید شماره را ببینید و در صورت نیاز با تأیید حذف کنید، یا شماره دیگری اضافه کنید.' },
+    ];
+    const i = Math.min(Math.max(0, o.step || 0), steps.length - 1);
+    const s = steps[i];
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{ position: 'fixed', inset: 0, zIndex: 250, background: 'rgba(11,37,69,.52)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: 22, padding: '24px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', padding: '3px 10px', borderRadius: 999, width: 'max-content' }}>راهنمای شروع · ترانک و شماره</div>
+          <div style={{ fontWeight: 800, fontSize: 18, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>هنوز ترانکی تعریف نشده</div>
+          <div style={{ fontSize: 13, color: '#5B6B82', lineHeight: 1.85 }}>برای دریافت تماس ورودی، ترانک shsms و یک شماره فعال لازم است. این سه گام کوتاه را دنبال کنید:</div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {steps.map((_, idx) => (
+              <div key={idx} style={{ flex: 1, height: 4, borderRadius: 999, background: idx <= i ? '#0E7C7B' : '#E3E8EF' }} />
+            ))}
+          </div>
+          <div style={{ background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 14, padding: '14px 14px' }}>
+            <div style={{ fontSize: 12, color: '#7A889C', fontWeight: 700, marginBottom: 4 }}>گام {(i + 1).toLocaleString('fa-IR')} از {steps.length.toLocaleString('fa-IR')}</div>
+            <div style={{ fontWeight: 800, fontSize: 15, color: '#0B2545', marginBottom: 6 }}>{s.t}</div>
+            <div style={{ fontSize: 13, color: '#3A4A63', lineHeight: 1.85 }}>{s.d}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {i < steps.length - 1 ? (
+              <button type="button" onClick={() => this.setState({ trunkOnboard: { step: i + 1 } })} style={{ border: 'none', background: 'linear-gradient(135deg,#0B2545,#1D4E89)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>بعدی</button>
+            ) : (
+              <button type="button" onClick={() => this.dismissTrunkOnboarding({ goTrunks: true })} style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#0A5C5B)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>شروع از ترانک‌ها</button>
+            )}
+            {i > 0 ? (
+              <button type="button" onClick={() => this.setState({ trunkOnboard: { step: i - 1 } })} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>قبلی</button>
+            ) : null}
+            <button type="button" onClick={() => this.dismissTrunkOnboarding({ goTrunks: true })} style={{ border: '1px solid #C7E6E3', background: '#E3F2F1', color: '#0A5C5B', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13 }}>رفتن به ترانک‌ها</button>
+            <button type="button" onClick={() => this.dismissTrunkOnboarding()} style={{ border: 'none', background: 'transparent', color: '#7A889C', padding: '10px 8px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, marginRight: 'auto' }}>فعلاً نه</button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   applyRemote(patch) {
@@ -204,7 +296,14 @@ class LiveApp extends React.Component {
         return live ? { ...e, ...live } : { ...e, st: 'offline' };
       }),
       vqs: st.vqs.map(q => l.queues && l.queues[q.id] ? { ...q, ...l.queues[q.id] } : q),
-      trunks: st.trunks.map(t => l.trunks && l.trunks[t.id] ? { ...t, ...l.trunks[t.id] } : t),
+      trunks: st.trunks.map(t => {
+        const live = l.trunks && l.trunks[t.id];
+        if (!live) return t;
+        // Logical shsms is not a SIP peer — never paint AMI "registered" from a shared trunk id.
+        const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+        if (shsms) return { ...t, used: 0, reg: false };
+        return { ...t, ...live };
+      }),
     }), () => { this.remote = false; });
   }
 
@@ -242,6 +341,11 @@ class LiveApp extends React.Component {
     if (s.page === 'users' && prev.page !== 'users') this.loadUsers();
     if (s.page === 'tenants' && prev.page !== 'tenants') this.loadTenants();
     if (s.page === 'storagePkgs' && prev.page !== 'storagePkgs') this.loadStoragePackages();
+    if (s.page === 'vtrunk' && prev.page !== 'vtrunk') {
+      if (CAN('tenants')) this.loadTenants();
+      // Do not auto-ensure shsms here — that left empty "active" trunks for tenants with no numbers.
+      if (ME.tenantId) this.loadAccount();
+    }
     if (s.page === 'dids' && (prev.page !== 'dids' || prev.didInvStatus !== s.didInvStatus || prev.didInvPage !== s.didInvPage || prev.didInvTick !== s.didInvTick)) this.loadDidInventory();
     if (s.page === 'account' && prev.page !== 'account') this.loadAccount();
     if (s.page === 'creports' && prev.page !== 'creports') this.loadCReports();
@@ -2243,6 +2347,8 @@ class LiveApp extends React.Component {
         testInCode: this.state.testInCode || savedCode || '23',
       });
       if (d && d.tenant) this.tenantInfo = { ...(this.tenantInfo || {}), ...d.tenant, dids: d.dids || [], storage: d.storage, features: d.features };
+      // Re-evaluate after DIDs load — empty shsms placeholders must not block onboarding.
+      this.maybeShowTrunkOnboarding(this.state.trunks);
     } catch (e) { this.toast('بارگذاری حساب ناموفق بود: ' + e.message); }
   }
 
@@ -3971,6 +4077,166 @@ class LiveApp extends React.Component {
     this.setState(st => ({ trTest: { ...st.trTest, [t.id]: text } }));
   }
 
+  /** Ensure logical shsms trunk exists, verify activation code with SHSMS, assign DID to tenant. */
+      async activateShsmsNumber(opts = {}) {
+    const code = String(opts.code || '').trim().replace(/\s+/g, '');
+    const tenantId = String(ME.tenantId || opts.tenantId || '').trim();
+    const quiet = !!opts.quiet;
+    if (!code) { if (!quiet) this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
+    if (!tenantId) { if (!quiet) this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
+    if (this.state.shsmsActBusy) return null;
+    this.setState({ shsmsActBusy: true });
+    try {
+      const r = await api('/trunks/shsms/activate', { code, tenantId, userId: opts.userId || undefined });
+      if (r.trunks) this.applyRemote({ trunks: r.trunks });
+      else if (Array.isArray(this.state.trunks)) {
+        try {
+          const cfg = await api('/bootstrap');
+          if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
+        } catch (_) { /* ignore */ }
+      }
+      this.setState({
+        shsmsActBusy: false,
+        shsmsActCode: '',
+        shsmsActTenant: tenantId,
+        form: opts.keepForm ? this.state.form : null,
+        trActCode: { ...(this.state.trActCode || {}), [opts.trunkId || 'tshsms']: '' },
+      });
+      if (!quiet) this.toast(r.message || ('شماره ' + (r.did || r.number || '') + ' افزوده شد'));
+      if (CAN('tenants') && !opts.skipReload) this.loadTenants();
+      if (ME.tenantId) this.loadAccount();
+      return r;
+    } catch (e) {
+      this.setState({ shsmsActBusy: false });
+      if (!quiet) this.toast(e.message || 'فعال‌سازی ناموفق بود');
+      if (quiet) throw e;
+      return null;
+    }
+  }
+
+  /** Ensure tenant has a logical shsms trunk card (idempotent). */
+  async ensureTenantShsmsTrunk() {
+    if (!ME.tenantId) return;
+    const trunks = this.state.trunks || [];
+    const exists = trunks.some(t => t && (t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS'));
+    if (exists) return;
+    try {
+      const r = await api('/trunks/shsms/ensure', {});
+      if (r && r.trunks) this.applyRemote({ trunks: r.trunks });
+    } catch (_) { /* ignore — user can still tap «ترانک shsms» */ }
+  }
+
+  /** Release a DID: tenant self-service or admin for a given tenant. Confirm first. */
+  async deleteAssignedDid(opts = {}) {
+    const did = String(opts.did || '').replace(/\D/g, '');
+    if (!did) return;
+    const label = opts.label || did;
+    if (!confirm('شماره «' + label + '» حذف (آزاد) شود؟')) return;
+    try {
+      let r;
+      if (ME.tenantId && (!opts.tenantId || opts.tenantId === ME.tenantId)) {
+        r = await api('/tenants/me/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadAccount();
+      } else {
+        const tenantId = String(opts.tenantId || '').trim();
+        if (!tenantId) { this.toast('مستأجر مشخص نیست'); return; }
+        r = await api('/tenants/' + tenantId + '/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadTenants();
+      }
+      this.toast((r && r.message) || 'شماره آزاد شد');
+      // Refresh trunk card activation meta if present
+      if (Array.isArray(this.state.trunks)) {
+        try {
+          const cfg = await api('/bootstrap');
+          if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
+        } catch (_) { /* ignore */ }
+      }
+    } catch (e) { this.toast(e.message || 'حذف شماره ناموفق بود'); }
+  }
+
+  /** Open modal to paste an shsms activation code only (no user/tenant picker). */
+  openShsmsActModal(opts = {}) {
+    const tenantId = String(opts.tenantId || ME.tenantId || '').trim();
+    if (!tenantId) { this.toast('مستأجر مقصد مشخص نیست'); return; }
+    this.setState({
+      shsmsModal: {
+        tenantId,
+        tenantName: opts.tenantName || '',
+        code: '',
+        busy: false,
+        err: '',
+      },
+    });
+  }
+
+  renderShsmsActModal() {
+    const m = this.state.shsmsModal;
+    if (!m) return null;
+    const set = (o) => this.setState({ shsmsModal: { ...m, ...o } });
+    const close = () => { if (!m.busy) this.setState({ shsmsModal: null }); };
+    const submit = async () => {
+      const code = String(m.code || '').trim().replace(/\s+/g, '');
+      if (!code) { set({ err: 'کد فعال‌سازی shsms را بچسبانید' }); return; }
+      set({ busy: true, err: '' });
+      try {
+        const r = await this.activateShsmsNumber({
+          code, tenantId: m.tenantId, trunkId: 'tshsms', quiet: true, skipReload: true,
+        });
+        this.setState({ shsmsModal: null });
+        this.toast((r && r.message) || 'شماره افزوده شد');
+        if (CAN('tenants')) this.loadTenants();
+        if (ME.tenantId) this.loadAccount();
+        if (ME.tenantId) await this.ensureTenantShsmsTrunk();
+      } catch (e) {
+        set({ busy: false, err: e.message || 'فعال‌سازی ناموفق بود' });
+      }
+    };
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={close}
+        style={{ position: 'fixed', inset: 0, zIndex: 240, background: 'rgba(11,37,69,.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div
+          onClick={e => e.stopPropagation()}
+          style={{ width: '100%', maxWidth: 460, background: '#fff', borderRadius: 20, padding: '22px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 17, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>افزودن شماره با کد shsms</div>
+            <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 6, lineHeight: 1.85 }}>
+              فقط کد ۶۴ کاراکتری را از پنل shsms بچسبانید
+              {m.tenantName ? <> — شماره به «<b>{m.tenantName}</b>» وصل می‌شود</> : ' — شماره به حساب شما وصل می‌شود'}
+              .
+            </div>
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#5B6B82', fontWeight: 600 }}>
+            کد فعال‌سازی
+            <textarea
+              value={m.code || ''}
+              onChange={e => set({ code: e.target.value, err: '' })}
+              rows={3}
+              dir="ltr"
+              autoFocus
+              placeholder="کد ۶۴ کاراکتری را اینجا بچسبانید"
+              disabled={!!m.busy}
+              style={{ border: '1px solid #E3E8EF', borderRadius: 12, padding: '10px 12px', background: '#F7F9FC', fontSize: 12, color: '#16213A', outline: 'none', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', resize: 'vertical', lineHeight: 1.6, textAlign: 'left' }}
+            />
+          </label>
+          {m.err ? <div style={{ fontSize: 12.5, color: '#b42318', background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 10, padding: '8px 10px', lineHeight: 1.7 }}>{m.err}</div> : null}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            <button type="button" disabled={!!m.busy} onClick={submit} style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#0A5C5B)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13, opacity: m.busy ? 0.75 : 1 }}>
+              {m.busy ? 'در حال تأیید…' : 'تأیید و تخصیص شماره'}
+            </button>
+            <button type="button" disabled={!!m.busy} onClick={close} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ---- click-to-call: the chosen extension rings first, then the patient is dialled (AMI Originate) ----
   async originate(p) {
     if (this.state.call) { this.toast('یک تماس در حال برقراری است'); return; }
@@ -4238,7 +4504,10 @@ class LiveApp extends React.Component {
                 نام کاربری: <b dir="ltr">{f.createdLogin.username}</b><br />
                 رمز: <b dir="ltr">{f.createdLogin.password}</b>
               </div>
-              <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ marginTop: 12, border: 'none', background: '#0B2545', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id || (f.createdLogin && f.createdLogin.tenantId), tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ border: '1px solid #9FCFCC', background: '#fff', color: '#0B2545', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              </div>
             </div>
           )}
 
@@ -4249,16 +4518,13 @@ class LiveApp extends React.Component {
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام سازمان<input value={f.name} onChange={e => setF({ name: e.target.value })} style={inp} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>شناسه انگلیسی (اختیاری)<input value={f.slug} onChange={e => setF({ slug: e.target.value })} dir="ltr" disabled={f.mode === 'edit'} style={{ ...inp, textAlign: 'left', opacity: f.mode === 'edit' ? 0.6 : 1 }} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>مقصد ورودی پیش‌فرض<select value={f.defaultDest} onChange={e => setF({ defaultDest: e.target.value })} style={inp}>{destOpts.map(o => <option key={o.id || 'x'} value={o.id}>{o.label}</option>)}</select></label>
-                {f.mode === 'create' && (
-                  <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    شماره DID (۳۱۹۸۵ + سه رقم)
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span dir="ltr" style={{ fontWeight: 700, letterSpacing: 1 }}>31985</span>
-                      <input value={f.didSuffix} onChange={e => setF({ didSuffix: e.target.value.replace(/\D/g, '').slice(0, 3) })} dir="ltr" placeholder="007" maxLength={3} style={{ ...inp, width: 72, textAlign: 'left' }} />
-                    </div>
-                  </label>
-                )}
               </div>
+              {f.mode === 'edit' && f.id ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id, tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                  <span style={{ fontSize: 12, color: '#5B6B82' }}>پنجرهٔ چسباندن کد فعال‌سازی باز می‌شود</span>
+                </div>
+              ) : null}
 
               {f.mode === 'create' && (
                 <div>
@@ -4315,7 +4581,7 @@ class LiveApp extends React.Component {
               {f.mode === 'create' && (
                 <label style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, color: '#3A4A63' }}>
                   <input type="checkbox" checked={!!f.confirm} onChange={e => setF({ confirm: e.target.checked })} />
-                  اطلاعات ورود و شماره DID را بررسی کردم و تأیید می‌کنم
+                  اطلاعات ورود را بررسی کردم؛ بعد از ساخت می‌توانم شماره را با کد shsms اضافه کنم
                 </label>
               )}
 
@@ -4327,12 +4593,13 @@ class LiveApp extends React.Component {
                       const r = await api('/tenants', {
                         name: f.name, slug: f.slug || undefined, defaultDest: f.defaultDest,
                         username: f.username, password: f.password, userName: f.userName || f.name,
-                        didSuffix: f.didSuffix, features: f.features, planPeriod: f.planPeriod,
+                        features: f.features, planPeriod: f.planPeriod,
                         priceToman: Number(f.priceToman || 0), note: f.note,
                       });
-                      this.setState({ tnForm: { ...f, createdLogin: r.login } });
+                      this.setState({ tnForm: { ...f, id: r.id, createdLogin: { ...(r.login || {}), tenantId: r.id } } });
                       this.loadTenants();
                       this.toast(r.message || 'ساخته شد');
+                      this.openShsmsActModal({ tenantId: r.id, tenantName: f.name });
                     } else {
                       await api('/tenants/' + f.id, {
                         name: f.name, defaultDest: f.defaultDest, note: f.note,
@@ -4690,9 +4957,12 @@ class LiveApp extends React.Component {
           </div>
 
           <div style={{ background: '#fff', border: '1px solid #9FCFCC', borderRadius: 16, padding: 18 }}>
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>شماره‌های من (DID)</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontWeight: 800 }}>شماره‌های من (DID)</div>
+              <button type="button" onClick={() => this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: t.name || '' })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>افزودن شماره با کد shsms</button>
+            </div>
             <div style={{ fontSize: 12.5, color: '#5B6B82', lineHeight: 1.9, marginBottom: 12 }}>
-              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای تست واقعی بدون خط بیرونی، پایین «تماس آزمایشی ورودی» را بزنید یا از داخلی کد <b dir="ltr">*88</b>+DID را بگیرید.
+              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای افزودن شماره، کد فعال‌سازی را از پنل shsms بچسبانید.
             </div>
             {(d.dids || []).length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -4706,12 +4976,15 @@ class LiveApp extends React.Component {
                       </div>
                       <div dir="ltr" style={{ fontSize: 12, fontWeight: 700, color: '#0A5C5B', marginTop: 4 }}>*88{x.did}</div>
                     </div>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', borderRadius: 999, padding: '4px 10px' }}>تخصیص‌شده</span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', borderRadius: 999, padding: '4px 10px' }}>تخصیص‌شده</span>
+                      <button type="button" onClick={() => this.deleteAssignedDid({ did: x.did, label: x.did })} style={{ border: '1px solid #f5c2c0', background: '#fdeceb', color: '#b42318', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700 }}>حذف</button>
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای به این مستأجر تخصیص داده نشده است. از مدیر سامانه بخواهید DID اختصاص دهد.</div>
+              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای تخصیص داده نشده. با دکمه بالا کد فعال‌سازی shsms را بچسبانید.</div>
             )}
           </div>
 
@@ -5021,6 +5294,8 @@ class LiveApp extends React.Component {
         {this.renderImpersonationBar()}
         {this.renderStorageWarnBanner()}
         {body}
+        {this.renderShsmsActModal()}
+        {this.renderTrunkOnboarding()}
       </>
     );
   }
@@ -5353,12 +5628,81 @@ export default class App extends LiveApp {
       togRec:()=>upd('exts',l=>l.map(x=>x.n===e.n?{...x,rec:!x.rec}:x)),togVm:()=>upd('exts',l=>l.map(x=>x.n===e.n?{...x,vm:!x.vm}:x)),del:()=>upd('exts',l=>l.filter(x=>x.n!==e.n))};
    })};
 
-  const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
-   save:()=>{if(!fm.name)return;upd('trunks',l=>[...l,{id:'t'+Date.now(),name:fm.name,prov:fm.prov||'—',type:'SIP',host:fm.host||'—',did:fm.did||'—',used:0,ch:+fm.ch||8,codec:fm.codec||'ulaw,alaw',user:fm.user||'',pass:fm.pass||'',dtmf:fm.dtmf||'rfc4733',on:true,reg:false}]);set({form:null});},
-   kpis:[{label:'ترانک فعال',value:s.trunks.filter(t=>t.on).length+' از '+s.trunks.length},{label:'کانال در حال استفاده',value:s.trunks.reduce((a,t)=>a+(t.on?t.used:0),0)},{label:'ظرفیت کل کانال',value:s.trunks.reduce((a,t)=>a+(t.on?t.ch:0),0)}],
-   cards:s.trunks.map(t=>({...t,stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
-    tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),del:()=>upd('trunks',l=>l.filter(x=>x.id!==t.id)),testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],
-    test:()=>this.testTrunk(t)}))};
+  const isShsmsName=n=>String(n||'').trim().toLowerCase()==='shsms';
+  const formIsShsms=fm.kind==='trunk'&&isShsmsName(fm.name);
+  const needTenantPick=false; // add-number is always code-only; tenant is implied (or set by admin card/modal)
+  const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
+  const tenantDidList=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
+  const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
+   isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
+   showShsmsActivate:formIsShsms&&!!ME.tenantId,
+   formTitle:formIsShsms?'ترانک shsms · فعال‌سازی شماره':'ترانک جدید',
+   saveLabel:formIsShsms?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):'ذخیره',
+   actHint:formIsShsms&&ME.tenantId?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره به حساب شما افزوده شود.':'',
+   actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
+   setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
+   tenants:[],
+   add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
+   addShsms:()=>{
+     const exists=(s.trunks||[]).some(t=>t.id==='tshsms'||isShsmsName(t.name));
+     if(exists){
+       if(ME.tenantId){this.openShsmsActModal({tenantId:ME.tenantId,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''});return;}
+       this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;
+     }
+     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:defaultActTenant});
+   },
+   save:async()=>{
+     if(!fm.name)return;
+     if(formIsShsms){
+       const code=String(s.shsmsActCode||'').trim();
+       if(code){this.activateShsmsNumber({code,tenantId:defaultActTenant||ME.tenantId,trunkId:'tshsms'});return;}
+       try{
+         const r=await api('/trunks/shsms/ensure',{});
+         if(r.trunks)this.applyRemote({trunks:r.trunks});
+         set({form:null});this.toast('ترانک shsms ذخیره شد؛ کد فعال‌سازی را روی کارت بچسبانید یا «افزودن شماره» را بزنید');
+       }catch(e){this.toast(e.message||'ذخیره ترانک shsms ناموفق بود');}
+       return;
+     }
+     upd('trunks',l=>[...l,{id:'t'+Date.now(),name:fm.name,prov:fm.prov||'—',type:'SIP',host:fm.host||'—',did:fm.did||'—',used:0,ch:+fm.ch||8,codec:fm.codec||'ulaw,alaw',user:fm.user||'',pass:fm.pass||'',dtmf:fm.dtmf||'rfc4733',on:true,reg:false}]);
+     set({form:null});
+   },
+   kpis:(()=>{const visible=ME.tenantId?s.trunks.filter(t=>!this.isEmptyShsmsPlaceholder(t)||tenantDidList.length>0):s.trunks;return[{label:'ترانک فعال',value:visible.filter(t=>t.on).length+' از '+visible.length},{label:'کانال در حال استفاده',value:visible.reduce((a,t)=>a+(t.on?(t.used||0):0),0)},{label:'ظرفیت کل کانال',value:visible.reduce((a,t)=>a+(t.on?(+t.ch||0):0),0)}];})(),
+   cards:s.trunks.filter(t=>{
+     if(!ME.tenantId)return true;
+     // Hide leftover empty shsms placeholders when this tenant has no numbers.
+     if(this.isEmptyShsmsPlaceholder(t)&&tenantDidList.length===0)return false;
+     return true;
+   }).map(t=>{
+     const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
+     const activated=Array.isArray(t.activated)?t.activated:[];
+     const didSource=ME.tenantId
+       ? tenantDidList.map(d=>({did:d.did||d})).filter(x=>x.did)
+       : activated.map(a=>({did:a.did})).filter(x=>x.did);
+     const showShsmsActivate=!!(shsms&&ME.tenantId);
+     const emptyShsms=shsms&&this.isEmptyShsmsPlaceholder(t)&&didSource.length===0;
+     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick:false,showShsmsActivate,
+      stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:emptyShsms?{label:'فعال‌نشده',fg:'#8a5a00',bg:'#fbf1dc'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
+      w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
+      tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),
+      del:()=>{if(!confirm('ترانک «'+(t.name||t.id)+'» حذف شود؟'))return;upd('trunks',l=>l.filter(x=>x.id!==t.id));},
+      testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],test:()=>this.testTrunk(t),
+      actCode:(s.trActCode&&s.trActCode[t.id])||'',
+      setActCode:e=>set({trActCode:{...(s.trActCode||{}),[t.id]:e.target.value}}),
+      actTenant:defaultActTenant,
+      setActTenant:e=>set({shsmsActTenant:e.target.value}),
+      actBusyLabel:s.shsmsActBusy?'در حال تأیید…':'تأیید کد و افزودن شماره',
+      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:ME.tenantId||defaultActTenant,trunkId:t.id}),
+      openAddNumber:()=>this.openShsmsActModal({tenantId:ME.tenantId||defaultActTenant,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''}),
+      hasActivated:didSource.length>0,
+      activatedText:didSource.map(x=>x.did).slice(0,5).join(' · ')||'—',
+      showAttachedOnly:false,
+      hasDidRows:shsms&&didSource.length>0,
+      didRows:shsms?didSource.map(x=>({
+        did:x.did,
+        del:()=>this.deleteAssignedDid({did:x.did,tenantId:ME.tenantId||undefined,label:x.did}),
+      })):[],
+     };
+   })};
   const vq={formOpen:fm.kind==='queue',f:fm,set:setFm,cancel,strats:Object.keys(STRAT).map(k=>({id:k,label:STRAT[k]})),sounds:sndOpts,dests:this.mkDests(s),
    add:openF('queue',{name:'',num:String(Math.max(499,...s.vqs.map(q=>+q.num))+1),strat:'ringall'}),
    save:()=>{if(!fm.name)return;upd('vqs',l=>[...l,{id:'q'+Date.now(),name:fm.name,num:fm.num,strat:fm.strat,members:[],maxWait:120,moh:'s2',waiting:0,sla:100}]);set({form:null});},

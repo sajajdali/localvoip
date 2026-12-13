@@ -33,6 +33,44 @@ export function faDid(s: any) {
   return String(s ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 }
 
+/**
+ * Clear Persian error when a DID is already bound to another tenant/user.
+ * Include the number (Persian digits). Used by create / assign / shsms activate / did-check.
+ */
+export function didAlreadyAssignedMessage(did: string) {
+  return `این شماره ${faDid(did)} به کاربری دیگر تخصیص داده شده`;
+}
+
+export function isPrismaUniqueViolation(e: unknown): boolean {
+  return !!(e && typeof e === 'object' && (e as any).code === 'P2002');
+}
+
+/** Throw BadRequest when `other` is a DidAssignment owned by a different tenant (or same tenant if `allowSame` is false). */
+export function throwIfDidTaken(
+  other: { tenantId: string } | null | undefined,
+  did: string,
+  opts?: { selfTenantId?: string; sameTenantMessage?: string },
+) {
+  if (!other) return;
+  if (opts?.selfTenantId && other.tenantId === opts.selfTenantId) {
+    throw new BadRequestException(opts.sameTenantMessage || `شماره ${faDid(did)} قبلاً به همین مستأجر تخصیص داده شده`);
+  }
+  throw new BadRequestException(didAlreadyAssignedMessage(did));
+}
+
+/** Insert DidAssignment; map unique-constraint races to the clear Persian error. */
+export async function createDidAssignmentSafe(
+  db: { didAssignment: { create: (args: any) => Promise<any> } },
+  data: { did: string; tenantId: string; userId?: string | null; note?: string | null },
+) {
+  try {
+    return await db.didAssignment.create({ data });
+  } catch (e) {
+    if (isPrismaUniqueViolation(e)) throw new BadRequestException(didAlreadyAssignedMessage(data.did));
+    throw e;
+  }
+}
+
 export function slugify(name: string) {
   const base = String(name || '')
     .trim()
@@ -45,12 +83,13 @@ export function slugify(name: string) {
 
 export { isSuperAdmin };
 
-/** Default perms for a tenant-admin account (no trunks / platform sections). Feature flags strip disabled sections. */
+/** Default perms for a tenant-admin account (no platform-only sections). Feature flags strip disabled sections. */
 export function tenantAdminPerms(features?: TenantFeatures | null): Perms {
   const f = cleanFeatures(features);
   const base: Perms = cleanPerms({
     ...rolePerms('supervisor'),
     vext: ['view', 'add', 'edit', 'delete'] as Action[],
+    vtrunk: ['view', 'add', 'edit', 'delete'] as Action[],
     vqueue: ['view', 'add', 'edit', 'delete'] as Action[],
     vivr: ['view', 'add', 'edit', 'delete'] as Action[],
     vsound: ['view', 'add', 'edit', 'delete'] as Action[],
@@ -108,6 +147,72 @@ export class TenantsService {
   /** Invalidate cached tenant VoIP collections after DID/outbound sync. */
   resetTenantCache(tenantId: string) {
     this.store.resetTenant(tenantId);
+  }
+
+  /** True when trunk is only an empty logical shsms placeholder (no activated DID). */
+  isEmptyShsmsPlaceholder(t: any): boolean {
+    if (!t) return false;
+    const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!isShsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some((x: any) => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
+  /** Drop a DID from shsms trunk card history (tenant and/or platform). Non-fatal. */
+  async stripDidFromShsmsTrunks(did: string, me: Me, tenantId?: string | null) {
+    const scopes: Array<{ tenantId: string | null }> = [];
+    if (tenantId) scopes.push({ tenantId });
+    // Legacy bug wrote activation meta on platform trunks when admin activated for a tenant.
+    if (isSuperAdmin(me)) scopes.push({ tenantId: null });
+    for (const scope of scopes) {
+      try {
+        const cfg = scope.tenantId ? await this.store.tenantAll(scope.tenantId) : await this.store.all();
+        let trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
+        let changed = false;
+        for (const t of trunks) {
+          if (!t) continue;
+          const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS';
+          if (!isShsms) continue;
+          if (Array.isArray(t.activated)) {
+            const next = t.activated.filter((x: any) => x && String(x.did || '').replace(/\D/g, '') !== did);
+            if (next.length !== t.activated.length) { t.activated = next; changed = true; }
+          }
+          if (String(t.did || '').replace(/\D/g, '') === did) {
+            const first = Array.isArray(t.activated) && t.activated[0] && t.activated[0].did
+              ? String(t.activated[0].did)
+              : '—';
+            t.did = first;
+            changed = true;
+          }
+        }
+        // Drop empty shsms placeholders so tenants without numbers don't keep a fake trunk card.
+        const pruned = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+        if (pruned.length !== trunks.length) { trunks = pruned; changed = true; }
+        if (!changed) continue;
+        const saveMe = (scope.tenantId
+          ? { ...me, tenantId: scope.tenantId }
+          : { ...me, tenantId: null }) as Me;
+        await this.store.save('trunks', trunks, saveMe, false);
+        if (scope.tenantId) this.resetTenantCache(scope.tenantId);
+      } catch { /* non-fatal */ }
+    }
+  }
+
+  /** Remove leftover empty shsms placeholders when the tenant has no DID assignments. */
+  async pruneEmptyShsmsIfNoDids(tenantId: string, me: Me) {
+    if (!tenantId) return;
+    try {
+      const n = await this.db.didAssignment.count({ where: { tenantId } });
+      if (n > 0) return;
+      const cfg = await this.store.tenantAll(tenantId);
+      const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks : [];
+      const next = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+      if (next.length === trunks.length) return;
+      await this.store.save('trunks', next, { ...me, tenantId } as Me, false);
+      this.resetTenantCache(tenantId);
+    } catch { /* non-fatal */ }
   }
 
   async syncOutboundAdd(tenantId: string, did: string, by?: string | null) {
@@ -419,7 +524,7 @@ export class TenantsService {
 
 @Controller('tenants')
 export class TenantsController {
-  constructor(private db: PrismaService, private tenants: TenantsService) {}
+  constructor(private db: PrismaService, private tenants: TenantsService, private store: ConfigStore) {}
 
   private assertSuper(me: Me) {
     if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه می‌تواند مستأجر و DID را مدیریت کند');
@@ -451,10 +556,7 @@ export class TenantsController {
         include: { tenant: { select: { name: true, slug: true } }, user: { select: { username: true, name: true } } },
       });
       if (other) {
-        const who = other.user?.username
-          ? `کاربر ${other.user.username}`
-          : `مستأجر «${other.tenant.name}»`;
-        return { ok: false, did, free: false, message: `شماره ${faDid(did)} قبلاً به ${who} اختصاص یافته` };
+        return { ok: false, did, free: false, message: didAlreadyAssignedMessage(did) };
       }
       return { ok: true, did, free: true, message: `شماره ${faDid(did)} آزاد است` };
     } catch (e) {
@@ -572,6 +674,25 @@ export class TenantsController {
     return { ok: true, defaultDest: dest };
   }
 
+  /** Tenant releases one of their own DIDs (shsms / pool). */
+  @Delete('me/dids/:did')
+  async myUnassignDid(@Param('did') didRaw: string, @CurrentUser() me: Me) {
+    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
+    const did = normalizePoolDid(didRaw);
+    const row = await this.db.didAssignment.findUnique({ where: { did } });
+    if (!row || row.tenantId !== me.tenantId) throw new BadRequestException('این شماره برای حساب شما ثبت نشده');
+    await this.db.didAssignment.delete({ where: { did } });
+    await this.tenants.syncOutboundRemove(me.tenantId, did, me.id).catch(() => null);
+    await this.db.auditLog.create({
+      data: { userId: me.id, userName: me.name, action: 'did.unassign.self', target: did, detail: { tenantId: me.tenantId } as any },
+    });
+    await this.tenants.stripDidFromShsmsTrunks(did, me, me.tenantId);
+    await this.tenants.pruneEmptyShsmsIfNoDids(me.tenantId, me);
+    await this.tenants.reapply().catch(() => null);
+    this.tenants.resetTenantCache(me.tenantId);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
+  }
+
   @Roles('admin')
   @Post()
   async create(@Body() b: any, @CurrentUser() me: Me) {
@@ -586,7 +707,7 @@ export class TenantsController {
     if (!password) throw new BadRequestException('کلمه عبور را وارد کنید');
     if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
 
-    // DID suffixes: primary required, optional extras (3 digits each → 31985XXX)
+    // Optional legacy DID suffixes (3 digits → 31985XXX). Preferred path: paste shsms activation code after create.
     const suffixes: string[] = [];
     const primary = String(b.didSuffix ?? b.suffix ?? '').replace(/\D/g, '');
     if (primary) suffixes.push(primary);
@@ -594,15 +715,10 @@ export class TenantsController {
       const s = String(x).replace(/\D/g, '');
       if (s && !suffixes.includes(s)) suffixes.push(s);
     }
-    if (!suffixes.length) throw new BadRequestException('سه رقم آخر شماره (۰۰۰ تا ۹۹۹) را وارد کنید');
     const dids = suffixes.map(s => didFromSuffix(s));
     for (const did of dids) {
-      const other = await this.db.didAssignment.findUnique({
-        where: { did },
-        include: { tenant: { select: { name: true } }, user: { select: { username: true } } },
-      });
-      if (other?.user?.username) throw new BadRequestException(`شماره ${faDid(did)} قبلاً به کاربر ${other.user.username} اختصاص یافته`);
-      if (other) throw new BadRequestException(`شماره ${faDid(did)} قبلاً به مستأجر «${other.tenant.name}» اختصاص یافته`);
+      const other = await this.db.didAssignment.findUnique({ where: { did } });
+      throwIfDidTaken(other, did);
     }
 
     let slug = String(b.slug || '').trim().toLowerCase() || slugify(name);
@@ -636,7 +752,7 @@ export class TenantsController {
       },
     });
     for (const did of dids) {
-      await this.db.didAssignment.create({ data: { did, tenantId: t.id, userId: u.id } });
+      await createDidAssignmentSafe(this.db, { did, tenantId: t.id, userId: u.id });
     }
     // Auto outbound/CLI rows for every assigned DID (31985 pool trunk only).
     await this.tenants.resyncOutbound(t.id, me.id).catch(() => null);
@@ -679,9 +795,11 @@ export class TenantsController {
     return {
       id: t.id, slug: t.slug, features, dids, planPeriod, planLabel: planLabel(planPeriod), priceToman, expiresAt,
       login: { url: 'https://voip.s8n.ir', username, password },
-      message: `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت${destNote} · ورود در https://voip.s8n.ir`,
+      message: dids.length
+        ? `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت${destNote} · ورود در https://voip.s8n.ir`
+        : `مستأجر «${name}» ساخته شد. شماره را با کد فعال‌سازی shsms (ترانک‌ها یا همین کارت) اضافه کنید · ورود در https://voip.s8n.ir`,
       userDids: dids,
-      userDidsLabel: `شماره‌های ${username}: ${didLabel}`,
+      userDidsLabel: dids.length ? `شماره‌های ${username}: ${didLabel}` : null,
       defaults: defaults ? { soundIds: defaults.soundIds, ivrId: defaults.ivrId, defaultDest: defaults.defaultDest } : null,
       defaultsError,
       booking: bookingDefaults ? { baseUrl: bookingDefaults.baseUrl, user: bookingDefaults.user, hasPass: !!bookingDefaults.pass } : null,
@@ -817,26 +935,13 @@ export class TenantsController {
       bindUser = { id: u.id, username: u.username, name: u.name };
     }
 
-    const other = await this.db.didAssignment.findUnique({
-      where: { did },
-      include: { tenant: { select: { name: true } }, user: { select: { username: true, name: true } } },
-    });
-    if (other) {
-      if (other.user?.username) {
-        throw new BadRequestException(`شماره ${faDid(did)} قبلاً به کاربر ${other.user.username} اختصاص یافته`);
-      }
-      if (other.tenantId === id) {
-        throw new BadRequestException(`شماره ${faDid(did)} قبلاً به همین مستأجر تخصیص داده شده`);
-      }
-      throw new BadRequestException(`شماره ${faDid(did)} قبلاً به مستأجر «${other.tenant.name}» اختصاص یافته`);
-    }
+    const other = await this.db.didAssignment.findUnique({ where: { did } });
+    throwIfDidTaken(other, did, { selfTenantId: id });
 
-    const row = await this.db.didAssignment.create({
-      data: {
-        did, tenantId: id,
-        userId: bindUser?.id || null,
-        note: String(b.note || '').trim().slice(0, 120) || null,
-      },
+    const row = await createDidAssignmentSafe(this.db, {
+      did, tenantId: id,
+      userId: bindUser?.id || null,
+      note: String(b.note || '').trim().slice(0, 120) || null,
     });
     await this.tenants.syncOutboundAdd(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({
@@ -926,8 +1031,11 @@ export class TenantsController {
     await this.db.didAssignment.delete({ where: { did } });
     await this.tenants.syncOutboundRemove(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'did.unassign', target: did, detail: { tenantId: id } as any } });
+    await this.tenants.stripDidFromShsmsTrunks(did, me, id);
+    await this.tenants.pruneEmptyShsmsIfNoDids(id, me);
     await this.tenants.reapply().catch(() => null);
-    return { ok: true, message: `شماره ${faDid(did)} آزاد شد` };
+    this.tenants.resetTenantCache(id);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
   }
 
   /** Create a user bound to a tenant (super-admin only). */

@@ -38,6 +38,9 @@ STT_URL=
 SHSMS_BASE_URL=
 SHSMS_SINA_API_KEY=
 SHSMS_SINA_BASE_URL=
+# SHSMS call-number activation (same secret as SHSMS VOIP_ACTIVATION_SECRET):
+VOIP_ACTIVATION_SECRET=
+SHSMS_VOIP_BASE_URL=http://127.0.0.1:18765
 ENV
   chmod 640 $ETC/api.env; chgrp asterisk $ETC/api.env
 fi

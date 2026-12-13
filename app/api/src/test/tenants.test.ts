@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { generate } from '../asterisk/generator';
 import { can, permsOf, PLATFORM_SECTIONS } from '../perms';
-import { isPoolDid, normalizePoolDid, DID_POOL_MIN, DID_POOL_MAX, tenantAdminPerms } from '../tenants';
+import {
+  isPoolDid, normalizePoolDid, DID_POOL_MIN, DID_POOL_MAX, tenantAdminPerms,
+  didAlreadyAssignedMessage, throwIfDidTaken, isPrismaUniqueViolation, createDidAssignmentSafe, faDid,
+} from '../tenants';
 import { isSuperAdmin } from '../auth';
+import { BadRequestException } from '@nestjs/common';
 import {
   cleanFeatures, featureAllows, normalizeInboundDid, prefixDest, prefixDestIfOwned, prefixEntityId, prefixTenantCollection, tenantPrefix,
 } from '../tenant-scope';
@@ -33,14 +37,53 @@ describe('DID pool 31985', () => {
   });
 });
 
+describe('DID already-assigned Persian error', () => {
+  it('includes the number in Persian digits', () => {
+    const msg = didAlreadyAssignedMessage('31985007');
+    assert.equal(msg, `این شماره ${faDid('31985007')} به کاربری دیگر تخصیص داده شده`);
+    assert.match(msg, /۳۱۹۸۵۰۰۷/);
+    assert.match(msg, /به کاربری دیگر تخصیص داده شده/);
+  });
+  it('throwIfDidTaken ignores free numbers', () => {
+    assert.doesNotThrow(() => throwIfDidTaken(null, '31985001'));
+  });
+  it('throwIfDidTaken errors when owned by another tenant', () => {
+    assert.throws(
+      () => throwIfDidTaken({ tenantId: 'other' }, '31985021'),
+      (e: any) => e instanceof BadRequestException && String(e.message).includes(didAlreadyAssignedMessage('31985021')),
+    );
+  });
+  it('throwIfDidTaken uses same-tenant message when selfTenantId matches', () => {
+    assert.throws(
+      () => throwIfDidTaken({ tenantId: 'tenA' }, '31985021', { selfTenantId: 'tenA' }),
+      /همین مستأجر/,
+    );
+  });
+  it('maps Prisma P2002 races to the same Persian message', async () => {
+    assert.equal(isPrismaUniqueViolation({ code: 'P2002' }), true);
+    assert.equal(isPrismaUniqueViolation(new Error('x')), false);
+    const db = {
+      didAssignment: {
+        create: async () => { const e: any = new Error('Unique constraint'); e.code = 'P2002'; throw e; },
+      },
+    };
+    await assert.rejects(
+      () => createDidAssignmentSafe(db, { did: '31985099', tenantId: 't1' }),
+      (e: any) => e instanceof BadRequestException && String(e.message).includes(didAlreadyAssignedMessage('31985099')),
+    );
+  });
+});
+
 describe('super-admin vs tenant scoping', () => {
   it('platform admin is super-admin', () => {
     assert.equal(isSuperAdmin({ id: '1', name: 'a', role: 'admin', ext: null, username: 'admin', tenantId: null }), true);
   });
-  it('tenant-bound admin is not super-admin and cannot use trunk', () => {
+  it('tenant-bound admin is not super-admin; trunks open, platform sections closed', () => {
     const me = { id: '2', name: 't', role: 'admin', ext: null, username: 'tadmin', tenantId: 'ten1', perms: permsOf({ role: 'admin', tenantId: 'ten1' }) };
     assert.equal(isSuperAdmin(me), false);
-    assert.equal(can(me, 'vtrunk', 'view'), false);
+    assert.equal(can(me, 'vtrunk', 'view'), true);
+    assert.equal(can(me, 'vtrunk', 'add'), true);
+    assert.equal(can(me, 'vtrunk', 'delete'), true);
     assert.equal(can(me, 'tenants', 'view'), false);
     for (const s of PLATFORM_SECTIONS) assert.equal(can(me, s, 'view'), false);
     assert.equal(can(me, 'calls', 'view'), true);
@@ -53,9 +96,14 @@ describe('super-admin vs tenant scoping', () => {
     };
     assert.equal(isSuperAdmin(me), false);
     assert.equal(can(me, 'tenants', 'view'), false);
-    assert.equal(can(me, 'vtrunk', 'view'), false);
+    assert.equal(can(me, 'vtrunk', 'view'), true);
     assert.equal(can(me, 'calls', 'view'), true);
     assert.equal(can(me, 'vext', 'view'), true);
+  });
+  it('operator always gets trunk CRUD via permsOf', () => {
+    const p = permsOf({ role: 'operator', tenantId: 'ten1' });
+    assert.deepEqual(p.vtrunk, ['view', 'add', 'edit', 'delete']);
+    assert.equal(can({ role: 'operator', tenantId: 'ten1', perms: p }, 'vtrunk', 'delete'), true);
   });
 });
 
@@ -71,7 +119,7 @@ describe('feature flags + id prefix', () => {
   });
   it('tenant admin gets AI/integration settings when features on', () => {
     const p = tenantAdminPerms();
-    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv']) {
+    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv', 'vtrunk']) {
       assert.ok(p[s]?.includes('view'), s + ' missing');
     }
     for (const s of PLATFORM_SECTIONS) assert.equal(p[s], undefined);

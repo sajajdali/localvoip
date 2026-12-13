@@ -9051,6 +9051,7 @@ export default function AppView({ vm }) {
                 <div style={{fontSize: "13px", color: "#5B6B82", marginTop: "2px", maxWidth: "760px", lineHeight: "1.9"}}>{"خطوط ارتباطی مرکز با مخابرات و سرویس‌دهنده‌های VoIP"}</div>
               </div>
               <div style={{display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", position: "relative"}}>
+                <button onClick={vm.vt?.addShsms} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "1px solid #C7E6E3", background: "#E3F2F1", color: "#0A5C5B", padding: "10px 16px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>{"ترانک shsms"}</button>
                 <button onClick={vm.vt?.add} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0B2545,#1D4E89)", color: "#fff", padding: "10px 18px", borderRadius: "12px", boxShadow: "0 8px 18px -10px rgba(11,37,69,.7)", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
                   {"افزودن ترانک"}
@@ -9073,55 +9074,77 @@ export default function AppView({ vm }) {
                 <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "15px 20px", background: "transparent", borderBottom: "1px solid #EEF1F5", borderRadius: "16px 16px 0 0"}}>
                   <span style={{fontSize: "14px", fontWeight: "700", color: "#0B2545", display: "flex", alignItems: "center", gap: "10px"}}>
                     <span style={{width: "8px", height: "8px", borderRadius: "7px", background: "linear-gradient(135deg,#0E7C7B,#2BB3A3)", transform: "rotate(45deg)", flexShrink: "0"}} />
-                    {"ترانک جدید"}
+                    {vm.vt?.formTitle}
                   </span>
                 </div>
                 <div style={{padding: "16px", display: "flex", flexDirection: "column", gap: "16px"}}>
                   <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: "14px 18px"}}>
                     <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
                       {"نام ترانک"}
-                      <input value={vm.vt?.f?.name} onChange={vm.vt?.set?.name} placeholder="مثلاً خط دوم مخابرات" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
+                      <input value={vm.vt?.f?.name} onChange={vm.vt?.set?.name} placeholder="مثلاً shsms یا خط مخابرات" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
                     </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
-                      {"سرویس‌دهنده"}
-                      <input value={vm.vt?.f?.prov} onChange={vm.vt?.set?.prov} placeholder="مخابرات / ITSP" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
-                      {"آدرس سرور (Host)"}
-                      <input value={vm.vt?.f?.host} onChange={vm.vt?.set?.host} placeholder="sip.example.ir" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0", direction: "ltr", textAlign: "right"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
-                      {"شماره (DID)"}
-                      <input value={vm.vt?.f?.did} onChange={vm.vt?.set?.did} placeholder="021-…" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0", direction: "ltr", textAlign: "right"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
-                      {"تعداد کانال"}
-                      <input value={vm.vt?.f?.ch} onChange={vm.vt?.set?.ch} placeholder="8" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
-                      {"نام کاربری SIP"}
-                      <input value={vm.vt?.f?.user} onChange={vm.vt?.set?.user} placeholder="username" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
-                      {"رمز SIP"}
-                      <input type="password" value={vm.vt?.f?.pass} onChange={vm.vt?.set?.pass} placeholder="••••••" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
-                      {"حالت DTMF"}
-                      <select value={vm.vt?.f?.dtmf} onChange={vm.vt?.set?.dtmf} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}}>
-                        <option value="rfc4733">{"RFC2833 / RFC4733"}</option>
-                        <option value="inband">{"Inband"}</option>
-                        <option value="info">{"SIP INFO"}</option>
-                        <option value="auto">{"خودکار"}</option>
-                      </select>
-                    </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
-                      {"کدک"}
-                      <input value={vm.vt?.f?.codec} onChange={vm.vt?.set?.codec} placeholder="ulaw,alaw" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
-                    </label>
+                    {(vm.vt?.showShsmsActivate) ? (<>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0", gridColumn: "1/-1"}}>
+                        {"کد فعال‌سازی shsms"}
+                        <textarea value={vm.vt?.actCode} onChange={vm.vt?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را از پنل shsms اینجا بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#F7F9FC", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", minWidth: "0", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
+                      </label>
+                      {(vm.vt?.needTenantPick) ? (<>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
+                        {"مستأجر مقصد"}
+                        <select value={vm.vt?.actTenant} onChange={vm.vt?.setActTenant} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}}>
+                          <option value="">{"انتخاب مستأجر…"}</option>
+                          {(vm.vt?.tenants || []).map((tn, __i13) => <React.Fragment key={__i13}>
+                            <option value={tn?.id}>{tn?.label}</option>
+                          </React.Fragment>)}
+                        </select>
+                      </label>
+                      </>) : null}
+                    </>) : null}
+                    {(vm.vt?.notShsms) ? (<>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
+                        {"سرویس‌دهنده"}
+                        <input value={vm.vt?.f?.prov} onChange={vm.vt?.set?.prov} placeholder="مخابرات / ITSP" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
+                        {"آدرس سرور (Host)"}
+                        <input value={vm.vt?.f?.host} onChange={vm.vt?.set?.host} placeholder="sip.example.ir" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0", direction: "ltr", textAlign: "right"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
+                        {"شماره (DID)"}
+                        <input value={vm.vt?.f?.did} onChange={vm.vt?.set?.did} placeholder="021-…" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0", direction: "ltr", textAlign: "right"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
+                        {"تعداد کانال"}
+                        <input value={vm.vt?.f?.ch} onChange={vm.vt?.set?.ch} placeholder="8" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
+                        {"نام کاربری SIP"}
+                        <input value={vm.vt?.f?.user} onChange={vm.vt?.set?.user} placeholder="username" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
+                        {"رمز SIP"}
+                        <input type="password" value={vm.vt?.f?.pass} onChange={vm.vt?.set?.pass} placeholder="••••••" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
+                        {"حالت DTMF"}
+                        <select value={vm.vt?.f?.dtmf} onChange={vm.vt?.set?.dtmf} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}}>
+                          <option value="rfc4733">{"RFC2833 / RFC4733"}</option>
+                          <option value="inband">{"Inband"}</option>
+                          <option value="info">{"SIP INFO"}</option>
+                          <option value="auto">{"خودکار"}</option>
+                        </select>
+                      </label>
+                      <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#5B6B82"}}>
+                        {"کدک"}
+                        <input value={vm.vt?.f?.codec} onChange={vm.vt?.set?.codec} placeholder="ulaw,alaw" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%"}} />
+                      </label>
+                    </>) : null}
                   </div>
-                  <div style={{display: "flex", gap: "10px"}}>
-                    <button onClick={vm.vt?.save} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0B2545,#1D4E89)", color: "#fff", padding: "10px 18px", borderRadius: "12px", boxShadow: "0 8px 18px -10px rgba(11,37,69,.7)", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>{"ذخیره"}</button>
+                  {(vm.vt?.actHint) ? (<>
+                    <div style={{fontSize: "12px", color: "#5B6B82", lineHeight: "1.8", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px", padding: "10px 12px"}}>{vm.vt?.actHint}</div>
+                  </>) : null}
+                  <div style={{display: "flex", gap: "10px", flexWrap: "wrap"}}>
+                    <button onClick={vm.vt?.save} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0B2545,#1D4E89)", color: "#fff", padding: "10px 18px", borderRadius: "12px", boxShadow: "0 8px 18px -10px rgba(11,37,69,.7)", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>{vm.vt?.saveLabel}</button>
                     <button onClick={vm.vt?.cancel} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "1px solid #D5DEEA", background: "#fff", color: "#0B2545", padding: "8px 15px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>{"انصراف"}</button>
                   </div>
                 </div>
@@ -9155,6 +9178,32 @@ export default function AppView({ vm }) {
                         <div style={{fontWeight: "600"}}>{t?.codec}</div>
                       </div>
                     </div>
+                    {(t?.isShsms) ? (<>
+                      <div style={{display: "flex", flexDirection: "column", gap: "10px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px", padding: "12px"}}>
+                        <div style={{display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", alignItems: "center"}}>
+                          <div style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B"}}>{"شماره‌های shsms"}</div>
+                          {(t?.openAddNumber) ? (<>
+                            <button onClick={t?.openAddNumber} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "7px 12px", borderRadius: "10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{"افزودن شماره"}</button>
+                          </>) : null}
+                        </div>
+                        {(t?.showShsmsActivate) ? (<>
+                          <textarea value={t?.actCode} onChange={t?.setActCode} rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", background: "#fff", fontSize: "12px", color: "#16213A", outline: "none", fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace", width: "100%", direction: "ltr", textAlign: "left", resize: "vertical", lineHeight: "1.6"}} />
+                          <button onClick={t?.activate} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "9px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{t?.actBusyLabel}</button>
+                        </>) : null}
+                        {(t?.hasDidRows) ? (<>
+                          <div style={{display: "flex", flexDirection: "column", gap: "6px"}}>
+                            {(t?.didRows || []).map((row, __iDid) => <React.Fragment key={__iDid}>
+                              <div style={{display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "#fff", border: "1px solid #E3E8EF", borderRadius: "10px", padding: "8px 10px"}}>
+                                <span dir="ltr" style={{fontWeight: "800", fontSize: "14px", letterSpacing: "0.4px", color: "#0B2545"}}>{row?.did}</span>
+                                <button onClick={row?.del} style={{marginRight: "auto", border: "1px solid #f5c2c0", background: "#fdeceb", color: "#b42318", padding: "5px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit"}}>{"حذف"}</button>
+                              </div>
+                            </React.Fragment>)}
+                          </div>
+                        </>) : (<>
+                          <div style={{fontSize: "11.5px", color: "#7A889C", lineHeight: "1.7"}}>{"هنوز شماره‌ای فعال نشده — کد را بچسبانید یا «افزودن شماره» را بزنید."}</div>
+                        </>)}
+                      </div>
+                    </>) : null}
                     <div style={{display: "flex", flexDirection: "column", gap: "5px"}}>
                       <div style={{display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#5B6B82"}}>
                         <span>{"کانال‌های در حال استفاده"}</span>
@@ -9166,7 +9215,9 @@ export default function AppView({ vm }) {
                       <div style={{fontSize: "12px", fontWeight: "600", color: "#0A5C5B", background: "#E3F2F1", padding: "7px 10px"}}>{t?.testText}</div>
                     </>) : null}
                     <div style={{display: "flex", gap: "10px", alignItems: "center", borderTop: "1px solid #EEF1F5", paddingTop: "12px"}}>
-                      <button onClick={t?.test} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "1px solid #D5DEEA", background: "#fff", color: "#0B2545", padding: "8px 15px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", padding: "5px 12px", fontSize: "12px"}}>{"تست اتصال"}</button>
+                      {(t?.notShsms) ? (<>
+                        <button onClick={t?.test} style={{display: "inline-flex", alignItems: "center", gap: "8px", border: "1px solid #D5DEEA", background: "#fff", color: "#0B2545", padding: "8px 15px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", padding: "5px 12px", fontSize: "12px"}}>{"تست اتصال"}</button>
+                      </>) : null}
                       <button onClick={t?.del} style={{border: "none", background: "none", padding: "0", color: "#B42318", fontSize: "12px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", textUnderlineOffset: "4px", marginRight: "auto"}}>{"حذف"}</button>
                     </div>
                   </div>

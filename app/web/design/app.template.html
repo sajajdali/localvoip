@@ -7566,6 +7566,7 @@
 <div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">خطوط ارتباطی مرکز با مخابرات و سرویس‌دهنده‌های VoIP</div>
 </div>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:relative">
+<button sc-camel-on-click="{{ vt.addShsms }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #C7E6E3;background:#E3F2F1;color:#0A5C5B;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">ترانک shsms</button>
 <button sc-camel-on-click="{{ vt.add }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">
 <svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
 <path d="M12 5v14M5 12h14">
@@ -7592,12 +7593,24 @@
 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:15px 20px;background:transparent;border-bottom:1px solid #EEF1F5;border-radius:16px 16px 0 0">
 <span style="font-size:14px;font-weight:700;color:#0B2545;display:flex;align-items:center;gap:10px">
 <span style="width:8px;height:8px;border-radius:7px;background:linear-gradient(135deg,#0E7C7B,#2BB3A3);transform:rotate(45deg);flex-shrink:0">
-</span>ترانک جدید</span>
+</span>{{ vt.formTitle }}</span>
 </div>
 <div style="padding:16px;display:flex;flex-direction:column;gap:16px">
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px 18px">
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">نام ترانک<input value="{{ vt.f.name }}" sc-camel-on-change="{{ vt.set.name }}" placeholder="مثلاً خط دوم مخابرات" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">نام ترانک<input value="{{ vt.f.name }}" sc-camel-on-change="{{ vt.set.name }}" placeholder="مثلاً shsms یا خط مخابرات" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 </label>
+<sc-if value="{{ vt.isShsms }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0;grid-column:1/-1">کد فعال‌سازی shsms<textarea value="{{ vt.actCode }}" sc-camel-on-change="{{ vt.setActCode }}" rows="3" placeholder="کد ۶۴ کاراکتری را از پنل shsms اینجا بچسبانید" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;background:#F7F9FC;font-size:12px;color:#16213A;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;width:100%;min-width:0;direction:ltr;text-align:left;resize:vertical;line-height:1.6"></textarea>
+</label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">مستأجر مقصد<sc-raw-select value="{{ vt.actTenant }}" sc-camel-on-change="{{ vt.setActTenant }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<option value="">انتخاب مستأجر…</option>
+<sc-for list="{{ vt.tenants }}" as="tn">
+<option value="{{ tn.id }}">{{ tn.label }}</option>
+</sc-for>
+</sc-raw-select>
+</label>
+</sc-if>
+<sc-if value="{{ vt.notShsms }}">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">سرویس‌دهنده<input value="{{ vt.f.prov }}" sc-camel-on-change="{{ vt.set.prov }}" placeholder="مخابرات / ITSP" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 </label>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">آدرس سرور (Host)<input value="{{ vt.f.host }}" sc-camel-on-change="{{ vt.set.host }}" placeholder="sip.example.ir" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0;direction:ltr;text-align:right">
@@ -7619,9 +7632,13 @@
 </label>
 <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#5B6B82">کدک<input value="{{ vt.f.codec }}" sc-camel-on-change="{{ vt.set.codec }}" placeholder="ulaw,alaw" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%">
 </label>
+</sc-if>
 </div>
-<div style="display:flex;gap:10px">
-<button sc-camel-on-click="{{ vt.save }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">ذخیره</button>
+<sc-if value="{{ vt.actHint }}">
+<div style="font-size:12px;color:#5B6B82;line-height:1.8;background:#F7F9FC;border:1px solid #E3E8EF;border-radius:12px;padding:10px 12px">{{ vt.actHint }}</div>
+</sc-if>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<button sc-camel-on-click="{{ vt.save }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">{{ vt.saveLabel }}</button>
 <button sc-camel-on-click="{{ vt.cancel }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #D5DEEA;background:#fff;color:#0B2545;padding:8px 15px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">انصراف</button>
 </div>
 </div>
@@ -7656,6 +7673,23 @@
 <div style="font-weight:600">{{ t.codec }}</div>
 </div>
 </div>
+<sc-if value="{{ t.isShsms }}">
+<div style="display:flex;flex-direction:column;gap:10px;background:#F7F9FC;border:1px solid #E3E8EF;border-radius:12px;padding:12px">
+<div style="font-size:12px;font-weight:700;color:#0A5C5B">فعال‌سازی شماره با کد shsms</div>
+<textarea value="{{ t.actCode }}" sc-camel-on-change="{{ t.setActCode }}" rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;background:#fff;font-size:12px;color:#16213A;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;width:100%;direction:ltr;text-align:left;resize:vertical;line-height:1.6"></textarea>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600">مستأجر مقصد<sc-raw-select value="{{ t.actTenant }}" sc-camel-on-change="{{ t.setActTenant }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#fff;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%">
+<option value="">انتخاب مستأجر…</option>
+<sc-for list="{{ vt.tenants }}" as="tn">
+<option value="{{ tn.id }}">{{ tn.label }}</option>
+</sc-for>
+</sc-raw-select>
+</label>
+<button sc-camel-on-click="{{ t.activate }}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;background:linear-gradient(135deg,#0E7C7B,#0A5C5B);color:#fff;padding:9px 14px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">{{ t.actBusyLabel }}</button>
+<sc-if value="{{ t.hasActivated }}">
+<div style="font-size:11.5px;color:#5B6B82;line-height:1.7">آخرین شماره‌ها: {{ t.activatedText }}</div>
+</sc-if>
+</div>
+</sc-if>
 <div style="display:flex;flex-direction:column;gap:5px">
 <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#5B6B82">
 <span>کانال‌های در حال استفاده</span>
@@ -7670,7 +7704,9 @@
 <div style="font-size:12px;font-weight:600;color:#0A5C5B;background:#E3F2F1;padding:7px 10px">{{ t.testText }}</div>
 </sc-if>
 <div style="display:flex;gap:10px;align-items:center;border-top:1px solid #EEF1F5;padding-top:12px">
+<sc-if value="{{ t.notShsms }}">
 <button sc-camel-on-click="{{ t.test }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #D5DEEA;background:#fff;color:#0B2545;padding:8px 15px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;padding:5px 12px;font-size:12px">تست اتصال</button>
+</sc-if>
 <button sc-camel-on-click="{{ t.del }}" style="border:none;background:none;padding:0;color:#B42318;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:underline;text-underline-offset:4px;margin-right:auto">حذف</button>
 </div>
 </div>
