@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { pickCrmAgentId } from '../patients';
+import { generate } from '../asterisk/generator';
 
 describe('pickCrmAgentId', () => {
   it('prefers summary.agent_id', () => {
@@ -27,5 +28,44 @@ describe('pickCrmAgentId', () => {
     assert.equal(pickCrmAgentId(null), '');
     assert.equal(pickCrmAgentId({ found: false }), '');
     assert.equal(pickCrmAgentId({ found: true, appointments_total: 0, appointments: [] }), '');
+  });
+});
+
+describe('«اتصال به زیبایار» at the start of the call', () => {
+  const base = (prefagent: any): any => ({
+    exts: [{ n: '101', name: 'a' }], trunks: [], vqs: [{ id: 'q1', name: 'q', members: ['101'] }],
+    ivrs: [{ id: 'm1', name: 'منو' }], snds: [], routes: [{ id: 'r1', on: true, did: '', cid: '', dest: 'ivr:m1', name: 'd', prio: 1 }],
+    tgroups: [], tconds: [], holidays: [], rgroups: [], fmes: {}, blist: [], bset: {}, prefagent,
+    didRoutes: [{ did: '31985000', tenantId: 'sina', dest: 'q:q1', name: 'سینا' }],
+  });
+  const ctx = (conf: string, name: string) => {
+    const i = conf.indexOf(`[${name}]`);
+    assert.ok(i >= 0, 'context ' + name);
+    const j = conf.indexOf('\n[', i + 1);
+    return conf.slice(i, j < 0 ? undefined : j);
+  };
+  const gen = (p: any) => generate(base(p), { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp' }).files['extensions.conf'];
+
+  it('rings the agent for startRingSec before the route destination', () => {
+    const route = ctx(gen({ ringSec: 40, atStart: true, startRingSec: 20 }), 'cc-route-r1');
+    const dial = route.indexOf('Dial(PJSIP/${CC_PREFEXT},20,');
+    const dest = route.indexOf('Goto(cc-ivr-m1,s,1)');
+    assert.ok(dial > 0 && dest > dial, 'agent rings first, then the menu');
+    assert.match(route, /prefagent\?s=s,num=\$\{CC_NUM\}&did=\$\{CC_DID\}/);
+    assert.match(route, /DEVICE_STATE\(PJSIP\/\$\{CC_PREFEXT\}\)\}"!="NOT_INUSE"\]\?zbmiss/);
+    assert.match(route, /DIALSTATUS\}"="ANSWER"\]\?cc-survey,s,1/);
+  });
+
+  it('applies to tenant DID routes too', () => {
+    assert.match(ctx(gen({ atStart: true }), 'cc-tenant-sina-31985000'), /Dial\(PJSIP\/\$\{CC_PREFEXT\},20,/);
+  });
+
+  it('is off unless atStart is set', () => {
+    assert.doesNotMatch(ctx(gen({ ringSec: 40 }), 'cc-route-r1'), /CC_PREFEXT/);
+  });
+
+  it('the queue does not ring the same agent twice', () => {
+    const q = ctx(gen({ atStart: true }), 'cc-queue-q1');
+    assert.ok(q.indexOf('CC_PREFDONE}"="1"]?prefdone') < q.indexOf('prefagent?s='));
   });
 });

@@ -80,6 +80,8 @@ export function applyDidCrmRouting(base: CrmSettings, platform: CrmSettings, did
 
 const DG_PATH = '/external-api/voip/v1/patients/by-phone/';
 const KM_PATIENT_PATH = '/external-api/voip/v1/patients/by-phone/';
+/** Kamilo: «زیبایار» owner (agent + extension) of a caller — used to ring that agent first. */
+const KM_OWNER_PATH = '/external-api/voip/v1/route-owner/';
 const KM_APPT_PATH = '/external-api/voip/v1/appointments';
 
 /** GET with a chosen Host header (fetch() ignores it): the clinic app picks the clinic by its domain.
@@ -417,19 +419,30 @@ export class PatientsService {
    * CRM زیبایار agent_id on the dossier → User.apiId → extension (+ optional announce sound id).
    * Returns null when no match; never throws into the dialplan path.
    */
-  async preferredAgent(phone: string, tenantId?: string | null): Promise<{ ext: string; announceSnd: string; queueAnnounceSnd: string; name: string; apiId: string } | null> {
+  async preferredAgent(phone: string, tenantId?: string | null, did?: string | null): Promise<{ ext: string; announceSnd: string; queueAnnounceSnd: string; name: string; apiId: string } | null> {
     if (!phone) return null;
     try {
+      // Prefer tenant-scoped users for tenant DIDs; never leak another tenant's agent.
+      const scope: any = { active: true, ext: { not: null }, tenantId: tenantId || null };
+      const s = await this.settingsForInbound(did, tenantId);
+      // «کامیلو»: the staff member who booked the caller's latest «زیبایار» appointment (Kamilo decides).
+      // Kamilo gives that person's extension; when it has none, the panel user with the same apiId is used.
+      if (s.provider === 'kamilo' && s.kmUrl && s.kmToken) {
+        const o = await this.kamiloRouteOwner(phone, s);
+        if (!o) return null;
+        const u = (o.ext ? await this.db.user.findFirst({ where: { ...scope, ext: o.ext } }) : null)
+          || (o.agentId ? await this.db.user.findFirst({ where: { ...scope, apiId: o.agentId } }) : null);
+        const ext = o.ext || u?.ext || '';
+        if (!/^\d{2,6}$/.test(ext)) return null;
+        this.log.log(`زیبایار: ${phone} → ${o.name || o.agentId} (داخلی ${ext})`);
+        return { ext, announceSnd: u?.announceSnd || '', queueAnnounceSnd: u?.queueAnnounceSnd || '', name: u?.name || o.name, apiId: o.agentId };
+      }
       // CRM lookup started at call entry; give it a short window before reading the cache.
       await this.waitLookup(phone, 1200);
       const p = await this.db.patient.findUnique({ where: { phone } });
       const agentKey = pickCrmAgentId(p?.crm);
       if (!agentKey) return null;
-      // Prefer tenant-scoped users for tenant DIDs; never leak another tenant's agent.
-      const where: any = { apiId: agentKey, active: true, ext: { not: null } };
-      if (tenantId) where.tenantId = tenantId;
-      else where.tenantId = null;
-      const u = await this.db.user.findFirst({ where });
+      const u = await this.db.user.findFirst({ where: { ...scope, apiId: agentKey } });
       if (!u || !u.ext || !/^\d{2,6}$/.test(u.ext)) return null;
       return {
         ext: u.ext,
@@ -439,6 +452,31 @@ export class PatientsService {
         apiId: agentKey,
       };
     } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Kamilo «route-owner»: who booked this caller's latest appointment with referrer «زیبایار», and their extension.
+   * Short timeout: it runs while the caller is waiting at the start of the call. null = nobody / Kamilo unreachable.
+   */
+  async kamiloRouteOwner(phone: string, s: CrmSettings): Promise<{ ext: string; agentId: string; name: string } | null> {
+    const base = s.kmUrl.replace(/\/+$/, '');
+    const i = base.indexOf('/external-api/');
+    const root = i >= 0 ? base.slice(0, i) : base;
+    const u = new URL(root + KM_OWNER_PATH + encodeURIComponent(phone));
+    try {
+      const r = await httpGet(u, { Accept: 'application/json', Authorization: 'Bearer ' + s.kmToken }, u.host, Math.min(s.timeoutMs || 2500, 2500));
+      if (r.status !== 200) { this.log.warn(`زیبایار: پاسخ ${r.status} از کامیلو`); return null; }
+      const d = JSON.parse(r.body.toString('utf8'));
+      if (!d || !d.found) return null;
+      return {
+        ext: String(d.ext ?? '').replace(/\D/g, ''),
+        agentId: d.agent_id != null ? String(d.agent_id) : '',
+        name: String(d.agent_name || '').trim(),
+      };
+    } catch (e) {
+      this.log.warn('زیبایار: کامیلو جواب نداد (' + (e as Error).message + ')');
       return null;
     }
   }

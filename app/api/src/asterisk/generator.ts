@@ -9,7 +9,7 @@ export interface VoipConfig {
   tgroups: any[]; tconds: any[]; holidays: any[]; rgroups: any[]; fmes: Record<string, any>;
   blist: any[]; bset: any; oroutes?: any[]; survey?: any; vmbox?: any; aiagent?: any; booking?: any;
   /** Preferred agent before queue: ringSec default 40; noAgentSnd played when CID has no agent_id. */
-  prefagent?: { ringSec?: number; noAgentSnd?: string };
+  prefagent?: { ringSec?: number; noAgentSnd?: string; atStart?: boolean; startRingSec?: number };
   didRoutes?: { did: string; tenantId: string; dest: string; name?: string }[];
   /** Per-tenant post-call survey configs (merged in ConfigStore.withDidRoutes). */
   tenantSurveys?: Record<string, any>;
@@ -312,6 +312,26 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ' same => n,Goto(cc-inbound,s,1)',
   ]);
 
+  // --- «اتصال به زیبایار» at the start of the call (prefagent.atStart): before any menu, ring the caller's own
+  // agent (Kamilo: who booked their latest «زیبایار» appointment) for startRingSec. Busy / offline / no answer →
+  // the route's normal destination. CC_PREFDONE stops the queue from ringing the same agent a second time.
+  const startRing = Math.max(5, Math.min(60, Math.round(+(cfg.prefagent?.startRingSec ?? 20) || 20)));
+  const earlyPref = cfg.prefagent?.atStart ? [
+    ` same => n,Set(CC_PREF=\${CURL(${opts.hookUrl}/prefagent?s=${opts.hookSecret},num=\${CC_NUM}&did=\${CC_DID})})`,
+    ' same => n,Set(CC_PREFEXT=${CUT(CC_PREF,|,1)})',
+    ' same => n,GotoIf($["${CC_PREFEXT}"=""]?zbdone)',
+    ' same => n,Set(__CC_PREFDONE=1)',
+    ' same => n,GotoIf($["${DEVICE_STATE(PJSIP/${CC_PREFEXT})}"!="NOT_INUSE"]?zbmiss)',
+    ' same => n,Set(CC_ZBQ=${CC_QUEUE})',
+    ' same => n,ExecIf($["${CC_QUEUE}"=""]?Set(__CC_QUEUE=زیبایار))',
+    ` same => n,${ccEvent('call.ringing', 'Target: preferred,Ext: ${CC_PREFEXT}')}`,
+    ` same => n,Dial(PJSIP/\${CC_PREFEXT},${startRing},trgU(cc-agent-answer^0))`,
+    ' same => n,GotoIf($["${DIALSTATUS}"="ANSWER"]?cc-survey,s,1)',
+    ' same => n,Set(__CC_QUEUE=${CC_ZBQ})',
+    ` same => n(zbmiss),${ccEvent('preferred.missed', 'Ext: ${CC_PREFEXT}')}`,
+    ' same => n(zbdone),NoOp(zibayar done)',
+  ] : [];
+
   // --- inbound: blacklist -> tenant DID routes -> panel routes
   const routeLines: string[] = [];
   for (const d of cfg.didRoutes || []) {
@@ -360,6 +380,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       ` same => n,Set(__CC_TENANT=${sid(d.tenantId)})`,
       ` same => n,Set(__CC_DID=${did})`,
       ` same => n,Set(CHANNEL(accountcode)=${did})`,
+      ...earlyPref,
       ` same => n,Goto(${destTarget(d.dest, cfg)})`,
     ]);
   }
@@ -373,6 +394,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       ` same => n,Set(__CC_RECMODE=${sid(r.rec) || 'dontcare'})`,
       ...(r.alert ? [` same => n,Set(__CC_ALERT=${safe(r.alert)})`] : []),
       ...(r.fax ? [' same => n,Set(FAXOPT(faxdetect)=yes)'] : []),
+      ...earlyPref,
       ` same => n,Goto(${destTarget(r.dest, cfg)})`,
     ]);
   }
@@ -446,6 +468,8 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       ? ` same => n(prefnone),Playback(${noAgentSndPath})`
       : ' same => n(prefnone),NoOp(no preferred agent)';
     return [
+      // already rung at the start of the call (prefagent.atStart): do not ring the same agent again
+      ' same => n,GotoIf($["${CC_PREFDONE}"="1"]?prefdone)',
       ` same => n,Set(CC_PREF=\${CURL(${opts.hookUrl}/prefagent?s=${opts.hookSecret},num=\${CC_NUM}&did=\${CC_DID})})`,
       ' same => n,GotoIf($["${CC_PREF}"=""]?prefnone)',
       ' same => n,Set(CC_PREFEXT=${CUT(CC_PREF,|,1)})',

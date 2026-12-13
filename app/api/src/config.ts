@@ -27,7 +27,8 @@ export const DEFAULT_VMBOX = { on: false, key: '9', inIvr: true, greet: '', end:
 /** Preferred agent (CRM agent_id → User.apiId) before queue.
  *  ringSec: dial timeout when a preferred ext is found (default 40).
  *  noAgentSnd: system sound id played when caller has no agent_id, then Queue. */
-export const DEFAULT_PREFAGENT = { ringSec: 40, noAgentSnd: '' };
+// atStart: ring the caller's own agent («زیبایار») right when the call comes in, before menus (startRingSec), then the normal route
+export const DEFAULT_PREFAGENT = { ringSec: 40, noAgentSnd: '', atStart: false, startRingSec: 20 };
 export const KEYS = [...ARRAY_KEYS, ...OBJECT_KEYS] as string[];
 const LIVE: Record<string, string[]> = { exts: ['st'], vqs: ['waiting', 'sla'], trunks: ['reg', 'used'] };
 const ID: Record<string, string> = { exts: 'n', blist: 'num', holidays: 'date' };

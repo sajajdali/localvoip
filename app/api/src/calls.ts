@@ -880,7 +880,7 @@ export class HooksController {
     const did = String(b.did || (req.query.did as string) || '');
     const tenantId = await this.calls.tenantForDid(did);
     if (!phone) return '';
-    const pref = await this.patients.preferredAgent(phone, tenantId);
+    const pref = await this.patients.preferredAgent(phone, tenantId, did);
     if (!pref) return '';
     // Resolve dial number → unique SIP endpoint (same dial may exist on another tenant).
     let sip = pref.ext;
