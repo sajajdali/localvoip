@@ -219,30 +219,64 @@ class LiveApp extends React.Component {
 
   // Outbound routes page (not in the original design; built in the same visual language).
   voipOut(s) {
+    const tenant = !!ME.tenantId;
     const list = s.oroutes || [];
     const upd = fn => this.setState(st => ({ oroutes: fn(st.oroutes || []) }));
     const u = (id, k, v) => upd(l => l.map(x => x.id === id ? { ...x, [k]: v } : x));
     const tg = on => ({ bg: on ? '#8DC63F' : '#d9dad6', j: on ? 'flex-end' : 'flex-start' });
     const tname = id => (s.trunks.find(t => t.id === id) || { name: '—' }).name;
+    const didOf = r => String((r && (r.cli || r.did)) || '').replace(/\D/g, '');
     const move = (i, d) => upd(l => { const a = [...l]; const j = i + d; if (j < 0 || j >= a.length) return l; [a[i], a[j]] = [a[j], a[i]]; return a; });
     const num = String(s.oTest || '').replace(/[^0-9*#+]/g, '');
     let res = { t: 'یک شماره وارد کنید', bg: '#fff', fg: '#6b6e72', bd: '#e1e3dc' };
     if (num) {
       const hit = matchOutbound(list, num);
-      res = hit ? { t: 'مسیر «' + hit.route.name + '» ← ترانک ' + tname(hit.route.trunk) + ' ← شماره ارسالی: ' + hit.dial, bg: '#8DC63F', fg: '#1f2021', bd: '#8DC63F' }
-        : { t: 'هیچ مسیر فعالی با این شماره منطبق نیست؛ تماس برقرار نمی‌شود', bg: '#fdeceb', fg: '#b42318', bd: '#f5c2bd' };
+      if (hit) {
+        const outId = tenant ? (didOf(hit.route) || '—') : tname(hit.route.trunk);
+        const mid = tenant ? ('شماره خروجی ' + outId) : ('ترانک ' + outId);
+        res = { t: 'مسیر «' + hit.route.name + '» ← ' + mid + ' ← شماره ارسالی: ' + hit.dial, bg: '#8DC63F', fg: '#1f2021', bd: '#8DC63F' };
+      } else {
+        res = { t: 'هیچ مسیر فعالی با این شماره منطبق نیست؛ تماس برقرار نمی‌شود', bg: '#fdeceb', fg: '#b42318', bd: '#f5c2bd' };
+      }
     }
+    // Tenants own DIDs, not platform trunks — never expose pool/platform trunk ids in this UI.
     return { vo: {
+      tenantMode: tenant, showTrunk: !tenant, showAdd: !tenant && CAN('vout', 'add'),
+      blurb: tenant
+        ? 'هر مسیر خروجی با یکی از شماره‌های DID تخصیص‌شده به همین مستأجر مشخص می‌شود. ترانک‌های مشترک سامانه برای مستأجر دیده نمی‌شود.'
+        : 'مشخص کنید شماره‌هایی که داخلی‌ها می‌گیرند از کدام ترانک بیرون بروند. مسیرها به ترتیب بررسی می‌شوند و اولین مسیر منطبق استفاده می‌شود.',
+      testHint: tenant
+        ? 'شماره‌ای که اپراتور می‌گیرد را وارد کنید تا ببینید از کدام مسیر و با کدام شمارهٔ شما بیرون می‌رود.'
+        : 'شماره‌ای که اپراتور می‌گیرد را وارد کنید تا ببینید از کدام مسیر و ترانک و با چه شماره‌ای بیرون می‌رود.',
+      emptyText: tenant
+        ? 'هنوز مسیر خروجی بر اساس شماره DID این مستأجر ساخته نشده؛ پس از تخصیص شماره توسط مدیر سامانه اینجا دیده می‌شود.'
+        : 'هنوز مسیر خروجی تعریف نشده؛ تماس خروجی فقط برای شماره‌های شروع‌شده با ۰ از اولین ترانک فعال انجام می‌شود.',
       test: s.oTest || '', setTest: e => this.setState({ oTest: e.target.value }), res, empty: !list.length,
-      trunks: s.trunks.map(t => ({ id: t.id, label: t.name + (t.on ? '' : ' (غیرفعال)') })),
-      add: () => upd(l => [...l, { id: 'o' + Date.now(), name: 'مسیر خروجی جدید', pats: '.', trunk: (s.trunks.find(t => t.on) || s.trunks[0] || {}).id || '', prepend: '', on: true }]),
-      rows: list.map((r, i) => ({
-        ...r, idx: i + 1, op: r.on ? 1 : .55, onT: tg(r.on), tog: () => u(r.id, 'on', !r.on),
-        setName: e => u(r.id, 'name', e.target.value), setPats: e => u(r.id, 'pats', e.target.value), setTrunk: e => u(r.id, 'trunk', e.target.value),
-        setPrepend: e => u(r.id, 'prepend', e.target.value.replace(/[^0-9*#+]/g, '')),
-        up: () => move(i, -1), down: () => move(i, 1), del: () => { upd(l => l.filter(x => x.id !== r.id)); this.toast('مسیر خروجی حذف شد'); },
-        sum: 'شماره‌های ' + (r.pats || '—') + ' از ترانک ' + tname(r.trunk) + (r.prepend ? ' با پیش‌شماره ' + r.prepend : ''),
-      })),
+      trunks: tenant ? [] : s.trunks.map(t => ({ id: t.id, label: t.name + (t.on ? '' : ' (غیرفعال)') })),
+      add: () => {
+        if (tenant || !CAN('vout', 'add')) return;
+        upd(l => [...l, { id: 'o' + Date.now(), name: 'مسیر خروجی جدید', pats: '.', trunk: (s.trunks.find(t => t.on) || s.trunks[0] || {}).id || '', prepend: '', on: true }]);
+      },
+      rows: list.map((r, i) => {
+        const did = didOf(r);
+        return {
+          ...r, idx: i + 1, op: r.on ? 1 : .55, onT: tg(r.on),
+          // Keep trunk in state for dialplan integrity, but never show platform trunk ids to tenants.
+          trunk: tenant ? '' : r.trunk,
+          didLabel: did || '—', showTrunk: !tenant, tenantMode: tenant,
+          tog: () => { if (tenant && !CAN('vout', 'edit')) return; u(r.id, 'on', !r.on); },
+          setName: e => { if (tenant && !CAN('vout', 'edit')) return; u(r.id, 'name', e.target.value); },
+          setPats: e => { if (tenant && !CAN('vout', 'edit')) return; u(r.id, 'pats', e.target.value); },
+          setTrunk: e => { if (tenant) return; u(r.id, 'trunk', e.target.value); },
+          setPrepend: e => { if (tenant && !CAN('vout', 'edit')) return; u(r.id, 'prepend', e.target.value.replace(/[^0-9*#+]/g, '')); },
+          up: () => { if (tenant && !CAN('vout', 'edit')) return; move(i, -1); },
+          down: () => { if (tenant && !CAN('vout', 'edit')) return; move(i, 1); },
+          del: () => { if (tenant && !CAN('vout', 'delete')) return; upd(l => l.filter(x => x.id !== r.id)); this.toast('مسیر خروجی حذف شد'); },
+          sum: tenant
+            ? ('شماره‌های ' + (r.pats || '—') + (did ? ' با شماره خروجی ' + did : '') + (r.prepend ? ' با پیش‌شماره ' + r.prepend : ''))
+            : ('شماره‌های ' + (r.pats || '—') + ' از ترانک ' + tname(r.trunk) + (r.prepend ? ' با پیش‌شماره ' + r.prepend : '')),
+        };
+      }),
     } };
   }
 
@@ -4063,6 +4097,8 @@ export default class App extends LiveApp {
   nav.aiMenu=!!s.aiOpen;nav.toggleAi=()=>this.setState({aiOpen:!s.aiOpen,repOpen:false,voipOpen:false});nav.closeAi=()=>this.setState({aiOpen:false});
   nav.aiTabBg=isA?'#F3F5F8':(s.aiOpen?'rgba(255,255,255,.12)':'transparent');nav.aiTabFg=isA?'#0B2545':'#C9D3E3';nav.aiChev=s.aiOpen?'rotate(180deg)':'none';
   const is={};['calls','inbound','voice','reports','survey','ai','vext','vtrunk','vqueue','vivr','vsound','vroute','vtime','vring','vfollow','vblack','vout','unreached','vapi','billing','vbackup','settings','vai','vsurvey','vcrm','vagent','vbook','bookings','breport','bsurvey','aiconv','days','live','sys','usage','users','tenants','account','creports','vvm','vsms','refs','file','aiops','opconn'].forEach(p=>is[p]=s.page===p);
+  // Defense-in-depth: trunk page body must not render for tenant/impersonation even if hash/page is forced.
+  if (!CAN('vtrunk')) is.vtrunk = false;
   const qm=(c,q)=>!q||c.name.includes(q)||c.phoneRaw.includes(q.replace(/\s/g,''));
   const pill=(on)=>({bg:on?'#2E2F31':'#fff',fg:on?'#fff':'#3a3b3d',bd:on?'#2E2F31':'#e1e3dc'});
   const ops=OPS.map(o=>({id:o.id,label:o.name+' ('+o.ext+')'}));

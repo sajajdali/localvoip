@@ -7479,7 +7479,7 @@
 </div>
 </div>
 </sc-if>
-<!-- ===== VOIP: TRUNK ===== -->
+<!-- ===== VOIP: TRUNK (platform only — also gated by can.vtrunk / is.vtrunk false for tenants) ===== -->
 <sc-if value="{{ is.vtrunk }}">
 <div style="display:flex;flex-direction:column;gap:18px">
 <div style="position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:26px 28px;border-radius:24px;background:linear-gradient(120deg,#FFFFFF 0%,#EEF8F7 55%,#E2ECFA 100%);border:1px solid #E3E8EF;box-shadow:0 18px 40px -28px rgba(11,37,69,.35);width:100%;flex:1 1 100%"><span style="position:absolute;left:-60px;top:-80px;width:260px;height:260px;border-radius:50%;border:34px solid rgba(14,124,123,.07);pointer-events:none"></span>
@@ -8088,20 +8088,20 @@
 <div style="min-width:0;position:relative;flex:1 1 320px">
 <div style="font-size:11px;color:#0A5C5B;font-weight:700;margin-bottom:8px">تنظیمات VoIP · مسیریابی تماس</div>
 <div style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#0A5C5B;background:#E3F2F1;border:1px solid #C7E6E3;padding:3px 11px;border-radius:999px;margin-bottom:8px;white-space:nowrap;width:max-content;max-width:100%">تنظیمات VoIP · مسیریابی تماس</div><h1 style="margin:0;font-family:'Noto Kufi Arabic',sans-serif;font-size:22px;font-weight:700;color:#0B2545;line-height:1.55">مسیرهای خروجی</h1>
-<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">مشخص کنید شماره‌هایی که داخلی‌ها می‌گیرند از کدام ترانک بیرون بروند. مسیرها به ترتیب بررسی می‌شوند و اولین مسیر منطبق استفاده می‌شود.</div>
+<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">{{ vo.blurb }}</div>
 </div>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-<button sc-camel-on-click="{{ vo.add }}" style="display:flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;box-shadow:0 8px 18px -10px rgba(11,37,69,.7)">
+<sc-if value="{{ vo.showAdd }}"><button sc-camel-on-click="{{ vo.add }}" style="display:flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;box-shadow:0 8px 18px -10px rgba(11,37,69,.7)">
 <svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
 <path d="M12 5v14M5 12h14">
 </path>
-</svg>مسیر جدید</button>
+</svg>مسیر جدید</button></sc-if>
 </div>
 </div>
 <div style="background:#0B2545;border:1px solid #E3E8EF;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:14px;background:#0B2545;border-color:#B5DCDA">
 <div>
 <div style="font-weight:700;font-size:15px">تست شماره‌گیری</div>
-<div style="font-size:12px;color:#9FB0C8;margin-top:2px;line-height:1.7">شماره‌ای که اپراتور می‌گیرد را وارد کنید تا ببینید از کدام مسیر و ترانک و با چه شماره‌ای بیرون می‌رود.</div>
+<div style="font-size:12px;color:#9FB0C8;margin-top:2px;line-height:1.7">{{ vo.testHint }}</div>
 </div>
 <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#9FB0C8;max-width:320px">شماره<input value="{{ vo.test }}" sc-camel-on-change="{{ vo.setTest }}" placeholder="مثلاً 09121234567" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:right">
 </label>
@@ -8127,12 +8127,14 @@
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">الگوی شماره<input value="{{ r.pats }}" sc-camel-on-change="{{ r.setPats }}" placeholder="09XXXXXXXXX, NXXXXXXX" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:right">
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">ترانک<sc-raw-select value="{{ r.trunk }}" sc-camel-on-change="{{ r.setTrunk }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%">
+<sc-if value="{{ r.showTrunk }}"><label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">ترانک<sc-raw-select value="{{ r.trunk }}" sc-camel-on-change="{{ r.setTrunk }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%">
 <sc-for list="{{ vo.trunks }}" as="o">
 <option value="{{ o.id }}">{{ o.label }}</option>
 </sc-for>
 </sc-raw-select>
-</label>
+</label></sc-if>
+<sc-if value="{{ r.tenantMode }}"><label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">شماره خروجی (DID)<div dir="ltr" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;text-align:right">{{ r.didLabel }}</div>
+</label></sc-if>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">پیش‌شماره اضافه (Prepend)<input value="{{ r.prepend }}" sc-camel-on-change="{{ r.setPrepend }}" placeholder="خالی" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:right">
 </label>
 </div>
@@ -8140,7 +8142,7 @@
 </div>
 </sc-for>
 <sc-if value="{{ vo.empty }}">
-<div style="background:#fff;border:1px dashed #E3E8EF;border-radius:20px;padding:30px;text-align:center;color:#5B6B82;font-size:13px">هنوز مسیر خروجی تعریف نشده؛ تماس خروجی فقط برای شماره‌های شروع‌شده با ۰ از اولین ترانک فعال انجام می‌شود.</div>
+<div style="background:#fff;border:1px dashed #E3E8EF;border-radius:20px;padding:30px;text-align:center;color:#5B6B82;font-size:13px">{{ vo.emptyText }}</div>
 </sc-if>
 </div>
 </div>

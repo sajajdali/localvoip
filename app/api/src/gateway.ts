@@ -13,7 +13,16 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   constructor(private ast: AsteriskService, private bus: Bus, private live: LiveCallsService, private db: PrismaService) {
-    ast.on('live', l => this.server && this.server.emit('live', l));
+    // Platform admins get full live (incl. trunks). Tenant/impersonation sockets must not see platform trunk reg map.
+    ast.on('live', l => {
+      if (!this.server) return;
+      this.server.to('tenant:platform').emit('live', l);
+      const scrubbed = { ...l, trunks: {} };
+      for (const room of this.server.sockets.adapter.rooms.keys()) {
+        if (typeof room !== 'string' || !room.startsWith('tenant:') || room === 'tenant:platform') continue;
+        this.server.to(room).emit('live', scrubbed);
+      }
+    });
     bus.on('calls', x => {
       if (!this.server) return;
       if (x?.tenantId) this.server.to('tenant:' + x.tenantId).emit('calls', x);
@@ -61,7 +70,7 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
     s.data.me = me;
     // Keep raw claims so listen handlers can re-resolve impersonation after cache refresh.
     s.data.tok = tok;
-    s.emit('live', this.ast.live);
+    s.emit('live', me.tenantId ? { ...this.ast.live, trunks: {} } : this.ast.live);
     if (can(me, 'live')) { s.join('perm:live'); s.emit('livecalls', this.live.calls); }
     if (can(me, 'calls')) { s.join('perm:calls'); s.emit('callpop', this.live.popsFor(me)); }
   }

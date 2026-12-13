@@ -17,6 +17,16 @@ describe('tenant outbound auto rows', () => {
     assert.equal(isAutoOutbound({ id: 'manual', trunk: 't31985' }, '31985001'), false);
   });
 
+  it('tenant UI identity is DID/CLI not shared pool trunk id', () => {
+    // Product rule: tenants share POOL_TRUNK_ID on the wire, but panel copy must key off cli/did.
+    const a = makeAutoOutbound('31985000');
+    const b = makeAutoOutbound('31985003');
+    assert.equal(a.trunk, b.trunk);
+    assert.notEqual(a.cli, b.cli);
+    assert.equal(String(a.cli || a.did), '31985000');
+    assert.equal(String(b.cli || b.did), '31985003');
+  });
+
   it('prefixes IVR opts destinations for tenant queues', () => {
     const ivrs = prefixTenantCollection('cmwt46nsg0002qmn1vekjxww1', 'ivrs', [{
       id: 'i1', name: 'منوی سینا', opts: [{ k: '1', dest: 'q:q1', label: 'پذیرش' }],

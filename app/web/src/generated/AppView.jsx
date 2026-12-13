@@ -9957,23 +9957,21 @@ export default function AppView({ vm }) {
                 <div style={{fontSize: "11px", color: "#0A5C5B", fontWeight: "700", marginBottom: "8px"}}>{"تنظیمات VoIP · مسیریابی تماس"}</div>
                 <div style={{display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px", fontWeight: "700", color: "#0A5C5B", background: "#E3F2F1", border: "1px solid #C7E6E3", padding: "3px 11px", borderRadius: "999px", marginBottom: "8px", whiteSpace: "nowrap", width: "max-content", maxWidth: "100%"}}>{"تنظیمات VoIP · مسیریابی تماس"}</div>
                 <h1 style={{margin: "0", fontFamily: "'Noto Kufi Arabic',sans-serif", fontSize: "22px", fontWeight: "700", color: "#0B2545", lineHeight: "1.55"}}>{"مسیرهای خروجی"}</h1>
-                <div style={{fontSize: "13px", color: "#5B6B82", marginTop: "2px", maxWidth: "760px", lineHeight: "1.9"}}>
-                  {"مشخص کنید شماره‌هایی که داخلی‌ها می‌گیرند از کدام ترانک بیرون بروند. مسیرها به ترتیب بررسی می‌شوند و اولین مسیر منطبق استفاده می‌شود."}
-                </div>
+                <div style={{fontSize: "13px", color: "#5B6B82", marginTop: "2px", maxWidth: "760px", lineHeight: "1.9"}}>{vm.vo?.blurb}</div>
               </div>
               <div style={{display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap"}}>
-                <button onClick={vm.vo?.add} style={{display: "flex", alignItems: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0B2545,#1D4E89)", color: "#fff", padding: "10px 18px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", boxShadow: "0 8px 18px -10px rgba(11,37,69,.7)"}}>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                  {"مسیر جدید"}
-                </button>
+                {(vm.vo?.showAdd) ? (<>
+                  <button onClick={vm.vo?.add} style={{display: "flex", alignItems: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0B2545,#1D4E89)", color: "#fff", padding: "10px 18px", borderRadius: "12px", fontSize: "13px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit", boxShadow: "0 8px 18px -10px rgba(11,37,69,.7)"}}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                    {"مسیر جدید"}
+                  </button>
+                </>) : null}
               </div>
             </div>
             <div style={{background: "#0B2545", border: "1px solid #E3E8EF", borderRadius: "16px", padding: "16px 18px", display: "flex", flexDirection: "column", gap: "14px", background: "#0B2545", borderColor: "#B5DCDA"}}>
               <div>
                 <div style={{fontWeight: "700", fontSize: "15px"}}>{"تست شماره‌گیری"}</div>
-                <div style={{fontSize: "12px", color: "#9FB0C8", marginTop: "2px", lineHeight: "1.7"}}>
-                  {"شماره‌ای که اپراتور می‌گیرد را وارد کنید تا ببینید از کدام مسیر و ترانک و با چه شماره‌ای بیرون می‌رود."}
-                </div>
+                <div style={{fontSize: "12px", color: "#9FB0C8", marginTop: "2px", lineHeight: "1.7"}}>{vm.vo?.testHint}</div>
               </div>
               <label style={{display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "#9FB0C8", maxWidth: "320px"}}>
                 {"شماره"}
@@ -10006,14 +10004,22 @@ export default function AppView({ vm }) {
                       {"الگوی شماره"}
                       <input value={r?.pats} onChange={r?.setPats} placeholder="09XXXXXXXXX, NXXXXXXX" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", fontSize: "13px", outline: "none", background: "#F7F9FC", color: "#16213A", fontFamily: "inherit", width: "100%", direction: "ltr", textAlign: "right"}} />
                     </label>
-                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82"}}>
-                      {"ترانک"}
-                      <select value={r?.trunk} onChange={r?.setTrunk} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", fontSize: "13px", outline: "none", background: "#F7F9FC", color: "#16213A", fontFamily: "inherit", width: "100%"}}>
-                        {(vm.vo?.trunks || []).map((o, __i12) => <React.Fragment key={__i12}>
-                          <option value={o?.id}>{o?.label}</option>
-                        </React.Fragment>)}
-                      </select>
-                    </label>
+                    {(r?.showTrunk) ? (<>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82"}}>
+                        {"ترانک"}
+                        <select value={r?.trunk} onChange={r?.setTrunk} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", fontSize: "13px", outline: "none", background: "#F7F9FC", color: "#16213A", fontFamily: "inherit", width: "100%"}}>
+                          {(vm.vo?.trunks || []).map((o, __i12) => <React.Fragment key={__i12}>
+                            <option value={o?.id}>{o?.label}</option>
+                          </React.Fragment>)}
+                        </select>
+                      </label>
+                    </>) : null}
+                    {(r?.tenantMode) ? (<>
+                      <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82"}}>
+                        {"شماره خروجی (DID)"}
+                        <div dir="ltr" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", fontSize: "13px", background: "#F7F9FC", color: "#16213A", fontFamily: "inherit", width: "100%", textAlign: "right"}}>{r?.didLabel}</div>
+                      </label>
+                    </>) : null}
                     <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82"}}>
                       {"پیش‌شماره اضافه (Prepend)"}
                       <input value={r?.prepend} onChange={r?.setPrepend} placeholder="خالی" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", fontSize: "13px", outline: "none", background: "#F7F9FC", color: "#16213A", fontFamily: "inherit", width: "100%", direction: "ltr", textAlign: "right"}} />
@@ -10023,9 +10029,7 @@ export default function AppView({ vm }) {
                 </div>
               </React.Fragment>)}
               {(vm.vo?.empty) ? (<>
-                <div style={{background: "#fff", border: "1px dashed #E3E8EF", borderRadius: "20px", padding: "30px", textAlign: "center", color: "#5B6B82", fontSize: "13px"}}>
-                  {"هنوز مسیر خروجی تعریف نشده؛ تماس خروجی فقط برای شماره‌های شروع‌شده با ۰ از اولین ترانک فعال انجام می‌شود."}
-                </div>
+                <div style={{background: "#fff", border: "1px dashed #E3E8EF", borderRadius: "20px", padding: "30px", textAlign: "center", color: "#5B6B82", fontSize: "13px"}}>{vm.vo?.emptyText}</div>
               </>) : null}
             </div>
           </div>
