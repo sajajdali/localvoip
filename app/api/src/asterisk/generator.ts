@@ -10,7 +10,8 @@ export interface VoipConfig {
   blist: any[]; bset: any; oroutes?: any[]; survey?: any; vmbox?: any; aiagent?: any; booking?: any;
   /** Preferred agent before queue: ringSec default 40; noAgentSnd played when CID has no agent_id. */
   prefagent?: { ringSec?: number; noAgentSnd?: string; atStart?: boolean; startRingSec?: number };
-  didRoutes?: { did: string; tenantId: string; dest: string; name?: string }[];
+  /** prefStart: ring seconds for «اتصال به زیبایار» at the start of calls on this tenant DID (tenant prefagent.atStart). */
+  didRoutes?: { did: string; tenantId: string; dest: string; name?: string; prefStart?: number }[];
   /** Per-tenant post-call survey configs (merged in ConfigStore.withDidRoutes). */
   tenantSurveys?: Record<string, any>;
 }
@@ -315,8 +316,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
   // --- «اتصال به زیبایار» at the start of the call (prefagent.atStart): before any menu, ring the caller's own
   // agent (Kamilo: who booked their latest «زیبایار» appointment) for startRingSec. Busy / offline / no answer →
   // the route's normal destination. CC_PREFDONE stops the queue from ringing the same agent a second time.
-  const startRing = Math.max(5, Math.min(60, Math.round(+(cfg.prefagent?.startRingSec ?? 20) || 20)));
-  const earlyPref = cfg.prefagent?.atStart ? [
+  const earlyPrefFor = (startRing: number) => [
     ` same => n,Set(CC_PREF=\${CURL(${opts.hookUrl}/prefagent?s=${opts.hookSecret},num=\${CC_NUM}&did=\${CC_DID})})`,
     ' same => n,Set(CC_PREFEXT=${CUT(CC_PREF,|,1)})',
     ' same => n,GotoIf($["${CC_PREFEXT}"=""]?zbdone)',
@@ -330,7 +330,8 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ' same => n,Set(__CC_QUEUE=${CC_ZBQ})',
     ` same => n(zbmiss),${ccEvent('preferred.missed', 'Ext: ${CC_PREFEXT}')}`,
     ' same => n(zbdone),NoOp(zibayar done)',
-  ] : [];
+  ];
+  const earlyPref = cfg.prefagent?.atStart ? earlyPrefFor(Math.max(5, Math.min(60, Math.round(+(cfg.prefagent?.startRingSec ?? 20) || 20)))) : [];
 
   // --- inbound: blacklist -> tenant DID routes -> panel routes
   const routeLines: string[] = [];
@@ -380,7 +381,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       ` same => n,Set(__CC_TENANT=${sid(d.tenantId)})`,
       ` same => n,Set(__CC_DID=${did})`,
       ` same => n,Set(CHANNEL(accountcode)=${did})`,
-      ...earlyPref,
+      ...(d.prefStart ? earlyPrefFor(d.prefStart) : earlyPref),
       ` same => n,Goto(${destTarget(d.dest, cfg)})`,
     ]);
   }

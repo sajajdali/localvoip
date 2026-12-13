@@ -60,6 +60,14 @@ describe('«اتصال به زیبایار» at the start of the call', () => {
     assert.match(ctx(gen({ atStart: true }), 'cc-tenant-sina-31985000'), /Dial\(PJSIP\/\$\{CC_PREFEXT\},20,/);
   });
 
+  it('a tenant DID can turn it on by itself (prefStart)', () => {
+    const cfg = base({ ringSec: 40 });
+    cfg.didRoutes[0].prefStart = 15;
+    const conf = generate(cfg, { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp' }).files['extensions.conf'];
+    assert.match(ctx(conf, 'cc-tenant-sina-31985000'), /Dial\(PJSIP\/\$\{CC_PREFEXT\},15,/);
+    assert.doesNotMatch(ctx(conf, 'cc-route-r1'), /CC_PREFEXT/);
+  });
+
   it('is off unless atStart is set', () => {
     assert.doesNotMatch(ctx(gen({ ringSec: 40 }), 'cc-route-r1'), /CC_PREFEXT/);
   });

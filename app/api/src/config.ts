@@ -104,7 +104,7 @@ export class ConfigStore {
       base[key] = { ...(base[key] || {}), ...(obj || {}) };
     };
 
-    const didRoutes: { did: string; tenantId: string; dest: string; name?: string }[] = [];
+    const didRoutes: { did: string; tenantId: string; dest: string; name?: string; prefStart?: number }[] = [];
 
     for (const t of tenants) {
       const features = cleanFeatures(t.features);
@@ -112,6 +112,7 @@ export class ConfigStore {
       for (const k of KEYS) raw[k] = emptyKey(k);
       for (const row of t.configs) raw[row.key] = row.data;
 
+      let tenantStart = 0;
       const localTrunkIds = new Set(
         (Array.isArray(raw.trunks) ? raw.trunks : []).map((x: any) => String(x?.id || '')).filter(Boolean),
       );
@@ -140,6 +141,8 @@ export class ConfigStore {
           const ringSec = Math.max(5, Math.min(120, Math.round(+(prefixed as any).ringSec || 40)));
           const noAgentSnd = String((prefixed as any).noAgentSnd || '').trim();
           const tp = t.id;
+          // «اتصال به زیبایار» at the start of the call: applied to this tenant's DIDs below
+          if ((prefixed as any).atStart) tenantStart = Math.max(5, Math.min(60, Math.round(+(prefixed as any).startRingSec || 20)));
           if (Array.isArray(base.vqs)) {
             base.vqs = base.vqs.map((q: any) => (q && q.tenantId === tp
               ? { ...q, prefRingSec: ringSec, prefNoAgentSnd: noAgentSnd }
@@ -153,7 +156,7 @@ export class ConfigStore {
       for (const d of t.dids) {
         const did = normalizeInboundDid(d.did);
         if (!did) continue;
-        didRoutes.push({ did, tenantId: t.id, dest: prefixDestIfOwned(t.id, dest, raw), name: t.name });
+        didRoutes.push({ did, tenantId: t.id, dest: prefixDestIfOwned(t.id, dest, raw), name: t.name, ...(tenantStart ? { prefStart: tenantStart } : {}) });
       }
 
       // If any tenant routes to booking, keep dialplan cc-book context reachable
