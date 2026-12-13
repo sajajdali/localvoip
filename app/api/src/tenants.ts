@@ -9,14 +9,66 @@ import {
   DEFAULT_TENANT_FEATURES, DID_POOL_MAX, DID_POOL_MIN, DID_POOL_PREFIX, FEATURE_SECTIONS, PLAN_PERIODS, TENANT_FEATURE_LABELS,
   cleanFeatures, cleanPlanPeriod, didFromSuffix, extendExpiry, isPoolDid, normalizePoolDid, planLabel, tenantAccess, type TenantFeatures,
 } from './tenant-scope';
-import { DEFAULT_STORAGE_MB, storageSnapshot, tenantUsedBytes } from './tenant-storage';
+import {
+  DEFAULT_STORAGE_MB, DEFAULT_STORAGE_PACKAGES, STORAGE_PACKAGES_KEY,
+  cleanStoragePackages, storageSnapshot, tenantUsedBytes,
+  type StoragePackage,
+} from './tenant-storage';
 import { resyncTenantOutbound, syncDidOutbound } from './tenant-outbound';
+import {
+  countMapFromGroup, laterDate, maxDateMapFromGroup,
+} from './tenant-admin-table';
+import { seedTenantBookingDefaults } from './booking';
+import { seedTenantDefaults } from './tenant-defaults';
+
+export {
+  filterTenantAdminRows, expiryTone, msUntilExpiry,
+  type TenantAdminFilter, type TenantAdminSort,
+} from './tenant-admin-table';
 
 export { DID_POOL_MIN, DID_POOL_MAX, DID_POOL_PREFIX, isPoolDid, normalizePoolDid };
 
 /** Digits → Persian numerals for admin-facing messages. */
 export function faDid(s: any) {
   return String(s ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+}
+
+/**
+ * Clear Persian error when a DID is already bound to another tenant/user.
+ * Include the number (Persian digits). Used by create / assign / shsms activate / did-check.
+ */
+export function didAlreadyAssignedMessage(did: string) {
+  return `این شماره ${faDid(did)} به کاربری دیگر تخصیص داده شده`;
+}
+
+export function isPrismaUniqueViolation(e: unknown): boolean {
+  return !!(e && typeof e === 'object' && (e as any).code === 'P2002');
+}
+
+/** Throw BadRequest when `other` is a DidAssignment owned by a different tenant (or same tenant if `allowSame` is false). */
+export function throwIfDidTaken(
+  other: { tenantId: string } | null | undefined,
+  did: string,
+  opts?: { selfTenantId?: string; sameTenantMessage?: string },
+) {
+  if (!other) return;
+  if (opts?.selfTenantId && other.tenantId === opts.selfTenantId) {
+    throw new BadRequestException(opts.sameTenantMessage || `شماره ${faDid(did)} قبلاً به همین مستأجر تخصیص داده شده`);
+  }
+  throw new BadRequestException(didAlreadyAssignedMessage(did));
+}
+
+/** Insert DidAssignment; map unique-constraint races to the clear Persian error. */
+export async function createDidAssignmentSafe(
+  db: { didAssignment: { create: (args: any) => Promise<any> } },
+  data: { did: string; tenantId: string; userId?: string | null; note?: string | null },
+) {
+  try {
+    return await db.didAssignment.create({ data });
+  } catch (e) {
+    if (isPrismaUniqueViolation(e)) throw new BadRequestException(didAlreadyAssignedMessage(data.did));
+    throw e;
+  }
 }
 
 export function slugify(name: string) {
@@ -31,12 +83,13 @@ export function slugify(name: string) {
 
 export { isSuperAdmin };
 
-/** Default perms for a tenant-admin account (no trunks / platform sections). Feature flags strip disabled sections. */
+/** Default perms for a tenant-admin account (no platform-only sections). Feature flags strip disabled sections. */
 export function tenantAdminPerms(features?: TenantFeatures | null): Perms {
   const f = cleanFeatures(features);
   const base: Perms = cleanPerms({
     ...rolePerms('supervisor'),
     vext: ['view', 'add', 'edit', 'delete'] as Action[],
+    vtrunk: ['view', 'add', 'edit', 'delete'] as Action[],
     vqueue: ['view', 'add', 'edit', 'delete'] as Action[],
     vivr: ['view', 'add', 'edit', 'delete'] as Action[],
     vsound: ['view', 'add', 'edit', 'delete'] as Action[],
@@ -96,6 +149,72 @@ export class TenantsService {
     this.store.resetTenant(tenantId);
   }
 
+  /** True when trunk is only an empty logical shsms placeholder (no activated DID). */
+  isEmptyShsmsPlaceholder(t: any): boolean {
+    if (!t) return false;
+    const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!isShsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some((x: any) => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
+  /** Drop a DID from shsms trunk card history (tenant and/or platform). Non-fatal. */
+  async stripDidFromShsmsTrunks(did: string, me: Me, tenantId?: string | null) {
+    const scopes: Array<{ tenantId: string | null }> = [];
+    if (tenantId) scopes.push({ tenantId });
+    // Legacy bug wrote activation meta on platform trunks when admin activated for a tenant.
+    if (isSuperAdmin(me)) scopes.push({ tenantId: null });
+    for (const scope of scopes) {
+      try {
+        const cfg = scope.tenantId ? await this.store.tenantAll(scope.tenantId) : await this.store.all();
+        let trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
+        let changed = false;
+        for (const t of trunks) {
+          if (!t) continue;
+          const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS';
+          if (!isShsms) continue;
+          if (Array.isArray(t.activated)) {
+            const next = t.activated.filter((x: any) => x && String(x.did || '').replace(/\D/g, '') !== did);
+            if (next.length !== t.activated.length) { t.activated = next; changed = true; }
+          }
+          if (String(t.did || '').replace(/\D/g, '') === did) {
+            const first = Array.isArray(t.activated) && t.activated[0] && t.activated[0].did
+              ? String(t.activated[0].did)
+              : '—';
+            t.did = first;
+            changed = true;
+          }
+        }
+        // Drop empty shsms placeholders so tenants without numbers don't keep a fake trunk card.
+        const pruned = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+        if (pruned.length !== trunks.length) { trunks = pruned; changed = true; }
+        if (!changed) continue;
+        const saveMe = (scope.tenantId
+          ? { ...me, tenantId: scope.tenantId }
+          : { ...me, tenantId: null }) as Me;
+        await this.store.save('trunks', trunks, saveMe, false);
+        if (scope.tenantId) this.resetTenantCache(scope.tenantId);
+      } catch { /* non-fatal */ }
+    }
+  }
+
+  /** Remove leftover empty shsms placeholders when the tenant has no DID assignments. */
+  async pruneEmptyShsmsIfNoDids(tenantId: string, me: Me) {
+    if (!tenantId) return;
+    try {
+      const n = await this.db.didAssignment.count({ where: { tenantId } });
+      if (n > 0) return;
+      const cfg = await this.store.tenantAll(tenantId);
+      const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks : [];
+      const next = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+      if (next.length === trunks.length) return;
+      await this.store.save('trunks', next, { ...me, tenantId } as Me, false);
+      this.resetTenantCache(tenantId);
+    } catch { /* non-fatal */ }
+  }
+
   async syncOutboundAdd(tenantId: string, did: string, by?: string | null) {
     const list = await syncDidOutbound(this.db, tenantId, did, 'add', by);
     this.store.resetTenant(tenantId);
@@ -115,14 +234,38 @@ export class TenantsService {
   }
 
   async list() {
-    const [tenants, dids, users] = await Promise.all([
+    // Call = panel CDR rows (tenantId set on inbound/outbound). BookingLog result «booked» = نوبت ثبت‌شده.
+    // Storage used bytes are expensive (filesystem walk) — list only exposes quotaMb here.
+    const [tenants, dids, users, callGroups, bookedGroups, bookingGroups] = await Promise.all([
       this.db.tenant.findMany({ orderBy: { createdAt: 'asc' } }),
       this.db.didAssignment.findMany({
         orderBy: { did: 'asc' },
         include: { user: { select: { id: true, username: true, name: true } } },
       }),
       this.db.user.findMany({ where: { tenantId: { not: null } }, select: { id: true, username: true, name: true, role: true, active: true, tenantId: true } }),
+      this.db.call.groupBy({
+        by: ['tenantId'],
+        where: { tenantId: { not: null } },
+        _count: { _all: true },
+        _max: { startedAt: true },
+      }),
+      this.db.bookingLog.groupBy({
+        by: ['tenantId'],
+        where: { tenantId: { not: null }, result: 'booked' },
+        _count: { _all: true },
+      }),
+      this.db.bookingLog.groupBy({
+        by: ['tenantId'],
+        where: { tenantId: { not: null } },
+        _count: { _all: true },
+        _max: { at: true },
+      }),
     ]);
+    const callCountBy = countMapFromGroup(callGroups as any);
+    const appointmentCountBy = countMapFromGroup(bookedGroups as any);
+    const bookingLineCountBy = countMapFromGroup(bookingGroups as any);
+    const lastCallBy = maxDateMapFromGroup(callGroups as any, 'startedAt');
+    const lastBookingBy = maxDateMapFromGroup(bookingGroups as any, 'at');
     const byTenant = new Map<string, typeof dids>();
     for (const d of dids) {
       const list = byTenant.get(d.tenantId) || [];
@@ -149,6 +292,41 @@ export class TenantsService {
       const s = String(n);
       if (!assigned.has(s)) free.push(s);
     }
+    const mapped = tenants.map(t => {
+      const access = tenantAccess(t);
+      const quotaMb = (t as any).storageQuotaMb ?? DEFAULT_STORAGE_MB;
+      const tDids = (byTenant.get(t.id) || []).map(d => ({
+        id: d.id,
+        did: d.did,
+        note: d.note || '',
+        userId: d.userId || null,
+        username: d.user?.username || null,
+        userName: d.user?.name || null,
+      }));
+      const lastActivityAt = laterDate(lastCallBy.get(t.id) || null, lastBookingBy.get(t.id) || null);
+      return {
+        ...t,
+        features: cleanFeatures(t.features),
+        planPeriod: t.planPeriod || '1m',
+        planLabel: planLabel(t.planPeriod || '1m'),
+        priceToman: t.priceToman || 0,
+        expiresAt: t.expiresAt,
+        locked: access.locked,
+        expired: access.expired,
+        accessReason: access.reason,
+        accessOk: access.active,
+        storageQuotaMb: quotaMb,
+        callCount: callCountBy.get(t.id) || 0,
+        appointmentCount: appointmentCountBy.get(t.id) || 0,
+        bookingLineCount: bookingLineCountBy.get(t.id) || 0,
+        lastActivityAt,
+        dids: tDids,
+        users: (usersBy.get(t.id) || []).map(u => ({
+          id: u.id, username: u.username, name: u.name, role: u.role, active: u.active,
+          dids: didsByUser.get(u.id) || [],
+        })),
+      };
+    });
     return {
       pool: { prefix: DID_POOL_PREFIX, min: String(DID_POOL_MIN), max: String(DID_POOL_MAX), total: DID_POOL_MAX - DID_POOL_MIN + 1, free: free.length, assigned: assigned.size },
       freeSample: free.slice(0, 40),
@@ -156,36 +334,13 @@ export class TenantsService {
       featureLabels: TENANT_FEATURE_LABELS,
       planPeriods: PLAN_PERIODS,
       loginUrl: 'https://voip.s8n.ir',
-      tenants: tenants.map(t => {
-        const access = tenantAccess(t);
-        const quotaMb = (t as any).storageQuotaMb ?? DEFAULT_STORAGE_MB;
-        const tDids = (byTenant.get(t.id) || []).map(d => ({
-          id: d.id,
-          did: d.did,
-          note: d.note || '',
-          userId: d.userId || null,
-          username: d.user?.username || null,
-          userName: d.user?.name || null,
-        }));
-        return {
-          ...t,
-          features: cleanFeatures(t.features),
-          planPeriod: t.planPeriod || '1m',
-          planLabel: planLabel(t.planPeriod || '1m'),
-          priceToman: t.priceToman || 0,
-          expiresAt: t.expiresAt,
-          locked: access.locked,
-          expired: access.expired,
-          accessReason: access.reason,
-          accessOk: access.active,
-          storageQuotaMb: quotaMb,
-          dids: tDids,
-          users: (usersBy.get(t.id) || []).map(u => ({
-            id: u.id, username: u.username, name: u.name, role: u.role, active: u.active,
-            dids: didsByUser.get(u.id) || [],
-          })),
-        };
-      }),
+      statsNote: {
+        callCount: 'Call.tenantId groupBy — تماس‌های ثبت‌شده در پنل',
+        appointmentCount: 'BookingLog where result=booked — نوبت‌های موفق',
+        bookingLineCount: 'همه ردیف‌های BookingLog (خط نوبت‌دهی)',
+        storage: 'فقط سهمیه (quotaMb)؛ حجم مصرف‌شده در این لیست محاسبه نمی‌شود',
+      },
+      tenants: mapped,
     };
   }
 
@@ -237,32 +392,86 @@ export class TenantsService {
     return storageSnapshot((t as any).storageQuotaMb ?? DEFAULT_STORAGE_MB, used);
   }
 
-  async buyStorage(tenantId: string, opts: { gb?: number; success?: boolean; byUserId?: string; byName?: string; priceToman?: number }) {
+  /** Dealer (platform admin) catalog of sellable storage packages. */
+  async storagePackages(opts: { activeOnly?: boolean } = {}): Promise<StoragePackage[]> {
+    const row = await this.db.configEntry.findUnique({ where: { key: STORAGE_PACKAGES_KEY } });
+    const list = cleanStoragePackages(row?.data ?? DEFAULT_STORAGE_PACKAGES);
+    const pkgs = list.length ? list : DEFAULT_STORAGE_PACKAGES;
+    return opts.activeOnly ? pkgs.filter(p => p.active) : pkgs;
+  }
+
+  async saveStoragePackages(raw: any, me: Me): Promise<StoragePackage[]> {
+    const incoming = Array.isArray(raw) ? raw : Array.isArray(raw?.packages) ? raw.packages : null;
+    if (!incoming) throw new BadRequestException('فهرست بسته‌های فضا را ارسال کنید');
+    if (incoming.length > 40) throw new BadRequestException('حداکثر ۴۰ بسته می‌توانید تعریف کنید');
+    const packages = cleanStoragePackages(incoming);
+    if (!packages.length) throw new BadRequestException('حداقل یک بسته فضای معتبر لازم است');
+    await this.db.configEntry.upsert({
+      where: { key: STORAGE_PACKAGES_KEY },
+      create: { key: STORAGE_PACKAGES_KEY, data: { packages } as any, updatedBy: me.id },
+      update: { data: { packages } as any, updatedBy: me.id },
+    });
+    await this.db.auditLog.create({
+      data: { userId: me.id, userName: me.name, action: 'storagePackages.save', target: STORAGE_PACKAGES_KEY, detail: { count: packages.length } as any },
+    });
+    return packages;
+  }
+
+  async buyStorage(tenantId: string, opts: {
+    gb?: number; packageId?: string; success?: boolean; byUserId?: string; byName?: string; priceToman?: number;
+  }) {
     const t = await this.db.tenant.findUnique({ where: { id: tenantId } });
     if (!t) throw new BadRequestException('مستأجر پیدا نشد');
-    const gb = Math.max(1, Math.min(50, Math.floor(Number(opts.gb) || 1)));
-    const amount = Math.max(0, Math.floor(Number(opts.priceToman) || gb * 100000));
+
+    let gb = Math.max(1, Math.min(100, Math.floor(Number(opts.gb) || 0)));
+    let amount = Math.max(0, Math.floor(Number(opts.priceToman) || 0));
+    let packageId: string | null = null;
+    let packageTitle: string | null = null;
+
+    if (opts.packageId) {
+      const pkgs = await this.storagePackages({ activeOnly: true });
+      const hit = pkgs.find(p => p.id === String(opts.packageId));
+      if (!hit) throw new BadRequestException('بسته فضای انتخاب‌شده پیدا نشد یا غیرفعال است');
+      gb = hit.gb;
+      amount = hit.priceToman;
+      packageId = hit.id;
+      packageTitle = hit.title;
+    } else {
+      gb = Math.max(1, Math.min(100, Math.floor(Number(opts.gb) || 1)));
+      // Tenant self-buy without packageId must use catalog price for that size when available.
+      if (amount <= 0) {
+        const match = (await this.storagePackages({ activeOnly: true })).find(p => p.gb === gb);
+        amount = match ? match.priceToman : gb * 100000;
+      }
+    }
+
+    const period = packageId ? `storage:${packageId}` : `storage+${gb}g`;
+    const label = packageTitle || `${gb} گیگابایت`;
     if (opts.success === false) {
       await this.db.tenantPayment.create({
         data: {
-          tenantId, amount, period: `storage+${gb}g`, success: false, simulated: true,
-          note: `خرید ${gb} گیگابایت فضا ناموفق (شبیه‌ساز)`, byUserId: opts.byUserId || null, byName: opts.byName || null,
+          tenantId, amount, period, success: false, simulated: true,
+          note: `خرید بسته «${label}» ناموفق (شبیه‌ساز)`, byUserId: opts.byUserId || null, byName: opts.byName || null,
         },
       });
-      return { ok: false, message: 'پرداخت ناموفق بود؛ فضا افزایش نیافت', storage: await this.storageOf(tenantId) };
+      return { ok: false, message: 'پرداخت ناموفق بود؛ فضا افزایش نیافت', storage: await this.storageOf(tenantId), packages: await this.storagePackages({ activeOnly: true }) };
     }
     const cur = (t as any).storageQuotaMb ?? DEFAULT_STORAGE_MB;
     const next = cur + gb * 1024;
     await this.db.tenant.update({ where: { id: tenantId }, data: { storageQuotaMb: next } as any });
     await this.db.tenantPayment.create({
       data: {
-        tenantId, amount, period: `storage+${gb}g`, success: true, simulated: true,
-        note: `خرید ${gb} گیگابایت فضا (شبیه‌ساز) → سهمیه ${next} مگابایت`, byUserId: opts.byUserId || null, byName: opts.byName || null,
+        tenantId, amount, period, success: true, simulated: true,
+        note: `خرید بسته «${label}» (شبیه‌ساز) → +${gb}GB · سهمیه ${next} مگابایت`, byUserId: opts.byUserId || null, byName: opts.byName || null,
       },
     });
     forgetUser();
     const storage = await this.storageOf(tenantId);
-    return { ok: true, addedGb: gb, storageQuotaMb: next, storage, message: `${gb} گیگابایت به فضای شما اضافه شد` };
+    return {
+      ok: true, addedGb: gb, storageQuotaMb: next, storage, packageId, packageTitle: label,
+      message: `بسته «${label}» خریداری شد؛ ${gb} گیگابایت به فضای شما اضافه شد`,
+      packages: await this.storagePackages({ activeOnly: true }),
+    };
   }
 
   async applyPayment(tenantId: string, opts: { success: boolean; byUserId?: string; byName?: string; simulated?: boolean; note?: string }) {
@@ -315,7 +524,7 @@ export class TenantsService {
 
 @Controller('tenants')
 export class TenantsController {
-  constructor(private db: PrismaService, private tenants: TenantsService) {}
+  constructor(private db: PrismaService, private tenants: TenantsService, private store: ConfigStore) {}
 
   private assertSuper(me: Me) {
     if (!isSuperAdmin(me)) throw new ForbiddenException('فقط مدیر سامانه می‌تواند مستأجر و DID را مدیریت کند');
@@ -347,10 +556,7 @@ export class TenantsController {
         include: { tenant: { select: { name: true, slug: true } }, user: { select: { username: true, name: true } } },
       });
       if (other) {
-        const who = other.user?.username
-          ? `کاربر ${other.user.username}`
-          : `مستأجر «${other.tenant.name}»`;
-        return { ok: false, did, free: false, message: `شماره ${faDid(did)} قبلاً به ${who} اختصاص یافته` };
+        return { ok: false, did, free: false, message: didAlreadyAssignedMessage(did) };
       }
       return { ok: true, did, free: true, message: `شماره ${faDid(did)} آزاد است` };
     } catch (e) {
@@ -372,6 +578,22 @@ export class TenantsController {
     return this.tenants.inventory({ q, status, page: Number(page) || 1, pageSize: Number(pageSize) || 100 });
   }
 
+  /** Dealer catalog: storage packages + prices (platform admin / دیلر). */
+  @Roles('admin')
+  @Get('storage-packages')
+  async listStoragePackages(@CurrentUser() me: Me) {
+    this.assertSuper(me);
+    return { packages: await this.tenants.storagePackages() };
+  }
+
+  @Roles('admin')
+  @Put('storage-packages')
+  async saveStoragePackages(@Body() b: any, @CurrentUser() me: Me) {
+    this.assertSuper(me);
+    const packages = await this.tenants.saveStoragePackages(b, me);
+    return { ok: true, packages, message: `${packages.length} بسته فضا ذخیره شد` };
+  }
+
   /** What the signed-in tenant user may see about their own access. */
   @AllowPaywall()
   @Get('me')
@@ -387,6 +609,7 @@ export class TenantsController {
     const access = tenantAccess(t);
     const payments = await this.db.tenantPayment.findMany({ where: { tenantId: t.id }, orderBy: { createdAt: 'desc' }, take: 10 });
     const storage = await this.tenants.storageOf(t.id);
+    const packages = await this.tenants.storagePackages({ activeOnly: true });
     return {
       superAdmin: false,
       loginUrl: 'https://voip.s8n.ir',
@@ -402,6 +625,7 @@ export class TenantsController {
       features,
       featureLabels: TENANT_FEATURE_LABELS,
       storage,
+      packages,
       dids: dids.map(d => ({ did: d.did, note: d.note || '' })),
       payments: payments.map(p => ({ id: p.id, at: p.createdAt, amount: p.amount, period: p.period, success: p.success, note: p.note })),
     };
@@ -415,17 +639,28 @@ export class TenantsController {
     return this.tenants.applyPayment(me.tenantId, { success: b.success !== false, byUserId: me.id, byName: me.name, simulated: true });
   }
 
-  /** Buy more storage via payment simulator (default +1 GB). */
+  /** Buy a dealer storage package (or legacy +N GB) via payment simulator. */
   @Post('me/storage/buy')
-  async myBuyStorage(@Body() b: { gb?: number; success?: boolean; priceToman?: number }, @CurrentUser() me: Me) {
+  async myBuyStorage(@Body() b: { gb?: number; packageId?: string; success?: boolean }, @CurrentUser() me: Me) {
     if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
-    return this.tenants.buyStorage(me.tenantId, { gb: b.gb, success: b.success !== false, priceToman: b.priceToman, byUserId: me.id, byName: me.name });
+    // Price always comes from dealer catalog when packageId is set; never trust client priceToman.
+    return this.tenants.buyStorage(me.tenantId, {
+      gb: b.gb, packageId: b.packageId, success: b.success !== false,
+      byUserId: me.id, byName: me.name,
+    });
   }
 
   @Get('me/storage')
   async myStorage(@CurrentUser() me: Me) {
     if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
     return this.tenants.storageOf(me.tenantId);
+  }
+
+  /** Active storage packages tenants may buy (dealer catalog). */
+  @Get('me/storage/packages')
+  async myStoragePackages(@CurrentUser() me: Me) {
+    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
+    return { packages: await this.tenants.storagePackages({ activeOnly: true }) };
   }
 
   /** Tenant admin updates own inbound default destination. */
@@ -437,6 +672,25 @@ export class TenantsController {
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'tenant.inbound', target: me.tenantId, detail: { defaultDest: dest } as any } });
     await this.tenants.reapply().catch(() => null);
     return { ok: true, defaultDest: dest };
+  }
+
+  /** Tenant releases one of their own DIDs (shsms / pool). */
+  @Delete('me/dids/:did')
+  async myUnassignDid(@Param('did') didRaw: string, @CurrentUser() me: Me) {
+    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
+    const did = normalizePoolDid(didRaw);
+    const row = await this.db.didAssignment.findUnique({ where: { did } });
+    if (!row || row.tenantId !== me.tenantId) throw new BadRequestException('این شماره برای حساب شما ثبت نشده');
+    await this.db.didAssignment.delete({ where: { did } });
+    await this.tenants.syncOutboundRemove(me.tenantId, did, me.id).catch(() => null);
+    await this.db.auditLog.create({
+      data: { userId: me.id, userName: me.name, action: 'did.unassign.self', target: did, detail: { tenantId: me.tenantId } as any },
+    });
+    await this.tenants.stripDidFromShsmsTrunks(did, me, me.tenantId);
+    await this.tenants.pruneEmptyShsmsIfNoDids(me.tenantId, me);
+    await this.tenants.reapply().catch(() => null);
+    this.tenants.resetTenantCache(me.tenantId);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
   }
 
   @Roles('admin')
@@ -453,7 +707,7 @@ export class TenantsController {
     if (!password) throw new BadRequestException('کلمه عبور را وارد کنید');
     if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
 
-    // DID suffixes: primary required, optional extras (3 digits each → 31985XXX)
+    // Optional legacy DID suffixes (3 digits → 31985XXX). Preferred path: paste shsms activation code after create.
     const suffixes: string[] = [];
     const primary = String(b.didSuffix ?? b.suffix ?? '').replace(/\D/g, '');
     if (primary) suffixes.push(primary);
@@ -461,15 +715,10 @@ export class TenantsController {
       const s = String(x).replace(/\D/g, '');
       if (s && !suffixes.includes(s)) suffixes.push(s);
     }
-    if (!suffixes.length) throw new BadRequestException('سه رقم آخر شماره (۰۰۰ تا ۹۹۹) را وارد کنید');
     const dids = suffixes.map(s => didFromSuffix(s));
     for (const did of dids) {
-      const other = await this.db.didAssignment.findUnique({
-        where: { did },
-        include: { tenant: { select: { name: true } }, user: { select: { username: true } } },
-      });
-      if (other?.user?.username) throw new BadRequestException(`شماره ${faDid(did)} قبلاً به کاربر ${other.user.username} اختصاص یافته`);
-      if (other) throw new BadRequestException(`شماره ${faDid(did)} قبلاً به مستأجر «${other.tenant.name}» اختصاص یافته`);
+      const other = await this.db.didAssignment.findUnique({ where: { did } });
+      throwIfDidTaken(other, did);
     }
 
     let slug = String(b.slug || '').trim().toLowerCase() || slugify(name);
@@ -503,24 +752,58 @@ export class TenantsController {
       },
     });
     for (const did of dids) {
-      await this.db.didAssignment.create({ data: { did, tenantId: t.id, userId: u.id } });
+      await createDidAssignmentSafe(this.db, { did, tenantId: t.id, userId: u.id });
     }
     // Auto outbound/CLI rows for every assigned DID (31985 pool trunk only).
     await this.tenants.resyncOutbound(t.id, me.id).catch(() => null);
+    // Fixed welcome + IVR + operator survey voices (same assets for every new tenant).
+    let defaults: Awaited<ReturnType<typeof seedTenantDefaults>> | null = null;
+    let defaultsError: string | null = null;
+    try {
+      defaults = await seedTenantDefaults(this.db, t.id, {
+        setDefaultDest: !defaultDest,
+        byUserId: me.id,
+      });
+      this.tenants.resetTenantCache(t.id);
+    } catch (e: any) {
+      defaultsError = e?.message || String(e);
+    }
+    // Booking connection: default URL only; username/password stay blank (not copied from platform).
+    let bookingDefaults: Awaited<ReturnType<typeof seedTenantBookingDefaults>> | null = null;
+    let bookingDefaultsError: string | null = null;
+    try {
+      bookingDefaults = await seedTenantBookingDefaults(this.db, t.id, { byUserId: me.id });
+      this.tenants.resetTenantCache(t.id);
+    } catch (e: any) {
+      bookingDefaultsError = e?.message || String(e);
+    }
     await this.db.auditLog.create({
       data: {
         userId: me.id, userName: me.name, action: 'tenant.create', target: t.slug,
-        detail: { id: t.id, name, features, dids, username, planPeriod, priceToman, expiresAt } as any,
+        detail: {
+          id: t.id, name, features, dids, username, planPeriod, priceToman, expiresAt,
+          defaults: defaults ? { soundIds: defaults.soundIds, ivrId: defaults.ivrId, defaultDest: defaults.defaultDest } : null,
+          defaultsError,
+          booking: bookingDefaults ? { baseUrl: bookingDefaults.baseUrl, user: bookingDefaults.user, hasPass: !!bookingDefaults.pass } : null,
+          bookingDefaultsError,
+        } as any,
       },
     });
     await this.tenants.reapply().catch(() => null);
     const didLabel = dids.map(faDid).join('، ');
+    const destNote = defaults && !defaultDest ? ' · مقصد ورودی: منوی خوشامدگویی' : '';
     return {
       id: t.id, slug: t.slug, features, dids, planPeriod, planLabel: planLabel(planPeriod), priceToman, expiresAt,
       login: { url: 'https://voip.s8n.ir', username, password },
-      message: `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت · ورود در https://voip.s8n.ir`,
+      message: dids.length
+        ? `مستأجر «${name}» ساخته شد. شماره ${didLabel} به کاربر ${username} اختصاص یافت${destNote} · ورود در https://voip.s8n.ir`
+        : `مستأجر «${name}» ساخته شد. شماره را با کد فعال‌سازی shsms (ترانک‌ها یا همین کارت) اضافه کنید · ورود در https://voip.s8n.ir`,
       userDids: dids,
-      userDidsLabel: `شماره‌های ${username}: ${didLabel}`,
+      userDidsLabel: dids.length ? `شماره‌های ${username}: ${didLabel}` : null,
+      defaults: defaults ? { soundIds: defaults.soundIds, ivrId: defaults.ivrId, defaultDest: defaults.defaultDest } : null,
+      defaultsError,
+      booking: bookingDefaults ? { baseUrl: bookingDefaults.baseUrl, user: bookingDefaults.user, hasPass: !!bookingDefaults.pass } : null,
+      bookingDefaultsError,
     };
   }
 
@@ -600,9 +883,12 @@ export class TenantsController {
 
   @Roles('admin')
   @Post(':id/storage/buy')
-  async adminBuyStorage(@Param('id') id: string, @Body() b: { gb?: number; success?: boolean; priceToman?: number }, @CurrentUser() me: Me) {
+  async adminBuyStorage(@Param('id') id: string, @Body() b: { gb?: number; packageId?: string; success?: boolean; priceToman?: number }, @CurrentUser() me: Me) {
     this.assertSuper(me);
-    return this.tenants.buyStorage(id, { gb: b.gb, success: b.success !== false, priceToman: b.priceToman, byUserId: me.id, byName: me.name });
+    return this.tenants.buyStorage(id, {
+      gb: b.gb, packageId: b.packageId, success: b.success !== false, priceToman: b.priceToman,
+      byUserId: me.id, byName: me.name,
+    });
   }
 
   @Roles('admin')
@@ -649,26 +935,13 @@ export class TenantsController {
       bindUser = { id: u.id, username: u.username, name: u.name };
     }
 
-    const other = await this.db.didAssignment.findUnique({
-      where: { did },
-      include: { tenant: { select: { name: true } }, user: { select: { username: true, name: true } } },
-    });
-    if (other) {
-      if (other.user?.username) {
-        throw new BadRequestException(`شماره ${faDid(did)} قبلاً به کاربر ${other.user.username} اختصاص یافته`);
-      }
-      if (other.tenantId === id) {
-        throw new BadRequestException(`شماره ${faDid(did)} قبلاً به همین مستأجر تخصیص داده شده`);
-      }
-      throw new BadRequestException(`شماره ${faDid(did)} قبلاً به مستأجر «${other.tenant.name}» اختصاص یافته`);
-    }
+    const other = await this.db.didAssignment.findUnique({ where: { did } });
+    throwIfDidTaken(other, did, { selfTenantId: id });
 
-    const row = await this.db.didAssignment.create({
-      data: {
-        did, tenantId: id,
-        userId: bindUser?.id || null,
-        note: String(b.note || '').trim().slice(0, 120) || null,
-      },
+    const row = await createDidAssignmentSafe(this.db, {
+      did, tenantId: id,
+      userId: bindUser?.id || null,
+      note: String(b.note || '').trim().slice(0, 120) || null,
     });
     await this.tenants.syncOutboundAdd(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({
@@ -758,8 +1031,11 @@ export class TenantsController {
     await this.db.didAssignment.delete({ where: { did } });
     await this.tenants.syncOutboundRemove(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'did.unassign', target: did, detail: { tenantId: id } as any } });
+    await this.tenants.stripDidFromShsmsTrunks(did, me, id);
+    await this.tenants.pruneEmptyShsmsIfNoDids(id, me);
     await this.tenants.reapply().catch(() => null);
-    return { ok: true, message: `شماره ${faDid(did)} آزاد شد` };
+    this.tenants.resetTenantCache(id);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
   }
 
   /** Create a user bound to a tenant (super-admin only). */

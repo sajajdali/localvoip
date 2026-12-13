@@ -11,6 +11,8 @@ export interface VoipConfig {
   /** Preferred agent before queue: ringSec default 40; noAgentSnd played when CID has no agent_id. */
   prefagent?: { ringSec?: number; noAgentSnd?: string };
   didRoutes?: { did: string; tenantId: string; dest: string; name?: string }[];
+  /** Per-tenant post-call survey configs (merged in ConfigStore.withDidRoutes). */
+  tenantSurveys?: Record<string, any>;
 }
 
 export interface Generated {
@@ -92,8 +94,13 @@ export function destTarget(dest: string, cfg: VoipConfig): string {
     case 'ann': return cfg.snds.some(x => x.id === id) ? `cc-ann,${sid(id)},1` : 'cc-hang,s,1';
     // AI receptionist; while it is switched off, calls take its fallback destination
     case 'ai': return cfg.aiagent?.enabled ? 'cc-ai,s,1' : cfg.aiagent?.fallback && cfg.aiagent.fallback !== 'ai' ? destTarget(cfg.aiagent.fallback, cfg) : 'cc-vm,s,1';
-    // phone booking line (key 2 / key 3 of the old menu); while it is off, calls take its fallback destination
-    case 'book': return cfg.booking?.enabled ? 'cc-book,s,1' : bookingFallback(cfg);
+    // phone booking (Issabel-style custom destination → AGI):
+    //   book            → default ids from booking settings
+    //   book:<destId>   → named destination (doctor+office+section) chosen in the main IVR
+    case 'book':
+      if (!cfg.booking?.enabled) return bookingFallback(cfg);
+      if (id) return `cc-book-pick,${sid(id)},1`;
+      return 'cc-book,s,1';
     case 'booktrack': return cfg.booking?.enabled ? 'cc-book,track,1' : bookingFallback(cfg);
     default: return 'cc-hang,s,1';
   }
@@ -101,7 +108,9 @@ export function destTarget(dest: string, cfg: VoipConfig): string {
 
 const bookingDest = (cfg: VoipConfig, key: 'fallback' | 'backDest') => {
   const f = String(cfg.booking?.[key] || '');
-  return f && f !== 'book' && f !== 'booktrack' ? destTarget(f, cfg) : 'cc-hang,s,1';
+  // avoid loops back into booking
+  if (!f || f === 'book' || f === 'booktrack' || f.startsWith('book:')) return 'cc-hang,s,1';
+  return destTarget(f, cfg);
 };
 const bookingFallback = (cfg: VoipConfig) => bookingDest(cfg, 'fallback');
 
@@ -687,14 +696,33 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ` same => n(fail),Goto(${bookingFallback(cfg)})`,
   ];
   X('cc-book', [...bookEntry('s', 'booking', 'نوبت‌دهی تلفنی'), ...bookEntry('track', 'track', 'پیگیری نوبت')]);
+  // Named booking destination from main IVR (book:<id>): stash id for AGI, then same booking script.
+  // AGI reads BOOK_DEST + CC_TENANT and applies that destination's doctor/office/section ids (custom_destination contract).
+  X('cc-book-pick', [
+    'exten => _[A-Za-z0-9_-].,1,Set(__BOOK_DEST=${EXTEN})',
+    ' same => n,Set(__CC_QUEUE=نوبت‌دهی تلفنی)',
+    ' same => n,Goto(cc-book,s,1)',
+  ]);
   // reminder / cancellation calls queued as call files by the booking system (POST /api/booking/remind)
   X('cc-book-call', [
     'exten => remind,1,Answer()', ' same => n,Wait(1)', ' same => n,AGI(agi://127.0.0.1:4573/remind)', ' same => n,Hangup()',
     'exten => cancel,1,Answer()', ' same => n,Wait(1)', ' same => n,AGI(agi://127.0.0.1:4573/cancelnotice)', ' same => n,Hangup()',
   ]);
 
-  // --- post-call survey: the operator hung up, the caller stays on the line and rates 1..5 per question
-  X('cc-survey', surveyLines(cfg));
+  // --- post-call survey: the operator hung up, the caller stays on the line and rates 1..5 per question.
+  // Tenant calls (CC_TENANT set) use that tenant's survey prompts when present; else platform survey.
+  X('cc-survey', [
+    'exten => s,1,GotoIf($["${CC_TENANT}"=""]?plat)',
+    ' same => n,GotoIf(${DIALPLAN_EXISTS(cc-survey-${CC_TENANT},s,1)}?tn)',
+    ' same => n(plat),Goto(cc-survey-plat,s,1)',
+    ' same => n(tn),Goto(cc-survey-${CC_TENANT},s,1)',
+  ]);
+  X('cc-survey-plat', surveyLines(cfg));
+  for (const [tid, sv] of Object.entries(cfg.tenantSurveys || {})) {
+    const id = sid(tid);
+    if (!id) continue;
+    X(`cc-survey-${id}`, surveyLines({ ...cfg, survey: sv }));
+  }
   // *77 from a desk phone: hear the survey exactly as callers do (nothing is recorded)
   X('cc-survey-test', ['exten => s,1,Answer()', ' same => n,Set(CC_DIR=in)', ' same => n,Set(CC_ANSTS=1)', ' same => n,Goto(cc-survey,s,1)']);
 
@@ -735,7 +763,8 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
   ]);
 
   // --- what extensions can dial (short numbers resolve via CC_TNPREFIX for tenant phones)
-  const internal: string[] = ['include => cc-internal-ext'];
+  // cc-inbound-test (_X. only) runs first so owned short codes like «23» become inbound, else fall through.
+  const internal: string[] = ['include => cc-inbound-test', 'include => cc-internal-ext'];
   // Per-dial-number GotoIf chain when several tenants share the same n (plus platform)
   const byDial = new Map<string, { tenantId?: string; sip: string }[]>();
   for (const e of cfg.exts) {
@@ -800,6 +829,23 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       rgDial.push(...lines);
     }
   }
+  // Owned desk short-code → real inbound (AstDB cctestcode/<code>=owner ext; cctestdid/cctestcid per owner).
+  // Only digits (_X.); *88 / *77 stay in cc-internal-ext.
+  // Non-match must Goto(cc-internal-rest) — NOT cc-internal-ext alone — so outbound includes still run
+  // (_X. always matches first in cc-internal; a hard Goto to ext-only drops mobile dials).
+  X('cc-inbound-test', [
+    'exten => _X.,1,GotoIf($[${DB_EXISTS(cctestcode/${EXTEN})}]?own)',
+    ' same => n,Goto(cc-internal-rest,${EXTEN},1)',
+    ' same => n(own),GotoIf($["${DB(cctestcode/${EXTEN})}"="${FILTER(0-9,${CALLERID(num)})}"]?run)',
+    ' same => n,Goto(cc-internal-rest,${EXTEN},1)',
+    ' same => n(run),NoOp(inbound test code ${EXTEN})',
+    ' same => n,Set(CC_TESTCID=${DB(cctestcid/${FILTER(0-9,${CALLERID(num)})})})',
+    ' same => n,Set(__CC_DID=${DB(cctestdid/${FILTER(0-9,${CALLERID(num)})})})',
+    ' same => n,GotoIf($["${CC_DID}"=""]?nodid)',
+    ' same => n,ExecIf($["${CC_TESTCID}"!=""]?Set(CALLERID(num)=${CC_TESTCID}))',
+    ' same => n,Goto(cc-inbound,s,1)',
+    ' same => n(nodid),Goto(cc-internal-rest,${EXTEN},1)',
+  ]);
   X('cc-internal-ext', [
     ...shortDial,
     ...qDial,
@@ -809,8 +855,9 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     // the booking line's own codes, for desk-phone tests (booking menu / follow-up)
     ...(cfg.booking?.enabled && /^[0-9*#]+$/.test(cfg.booking.code || '') ? [`exten => ${cfg.booking.code},1,Goto(cc-book,s,1)`] : []),
     ...(cfg.booking?.enabled && /^[0-9*#]+$/.test(cfg.booking.trackCode || '') ? [`exten => ${cfg.booking.trackCode},1,Goto(cc-book,track,1)`] : []),
-    // *88<DID>: test an inbound route from a desk phone (caller ID = this extension)
-    'exten => _*88.,1,Set(CALLERID(num)=${CALLERID(num)})',
+    // *88<DID>: desk-phone inbound sim. Prefer AstDB cctestcid/<ext> (panel «شماره من»), else keep extension CID.
+    'exten => _*88.,1,Set(CC_TESTCID=${DB(cctestcid/${FILTER(0-9,${CALLERID(num)})})})',
+    ' same => n,ExecIf($["${CC_TESTCID}"!=""]?Set(CALLERID(num)=${CC_TESTCID}):Set(CALLERID(num)=${CALLERID(num)}))',
     ' same => n,Set(__CC_DID=${EXTEN:3})',
     ' same => n,Goto(cc-inbound,s,1)',
     'exten => *43,1,Answer()',
@@ -917,8 +964,11 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     pushOutPattern(L2, r, { cliExpr: lineNum || '', denyOtherTenants: true });
     if (L2.length) { X(`cc-out-${sid(r.id)}`, L2); internal.push(`include => cc-out-${sid(r.id)}`); }
   }
+  // Rest = short dial + outbound (no inbound-test). Shared by dialout/AMI and inbound-test fallthrough.
+  const rest = internal.length > 1 ? internal.slice(1) : ['exten => _X.,1,NoOp(no outbound route)', ' same => n,Congestion(5)'];
+  X('cc-internal-rest', rest);
   X('cc-internal', internal);
-  X('cc-dialout-routes', internal.length > 1 ? internal.slice(1) : ['exten => _X.,1,NoOp(no outbound route)', ' same => n,Congestion(5)']);
+  X('cc-dialout-routes', rest);
   return L.join('\n');
 }
 

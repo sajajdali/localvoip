@@ -2,6 +2,8 @@
 // Edit those two files and re-run the script; do not edit App.jsx by hand.
 import React from 'react';
 import AppView from './generated/AppView.jsx';
+import BookingDoctorGraph from './BookingDoctorGraph.jsx';
+import IvrDestPicker from './IvrDestPicker.jsx';
 import { api, auth, socket } from './api.js';
 import { TODAY, MONTH_START, jAdd, jWeekday, jLong, WD_NAMES, jStr, jToDate, pad as jpad } from './jalali.js';
 
@@ -12,14 +14,15 @@ let ME = { id: '', name: '', ext: '', role: 'operator', perms: {} };
 const REF_TOPICS_FA = { appt: 'نوبت‌دهی / تغییر نوبت', postop: 'پیگیری بعد از عمل', medical: 'سؤال پزشکی', finance: 'امور مالی و پرداخت', complaint: 'شکایت / نارضایتی', doctor: 'درخواست تماس با پزشک', docs: 'مدارک و پرونده', urgent: 'موضوع فوری / اورژانسی', other: 'سایر' };
 let SECTIONS = [];
 // page → the permission section that guards it
-const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'reports', creports: 'calls', bookings: 'bookings', breport: 'reports', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
+const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'reports', creports: 'calls', bookings: 'bookings', breport: 'reports', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', storagePkgs: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
 const VOIP_SECTIONS = ['vext', 'vtrunk', 'vqueue', 'vivr', 'vsound', 'vroute', 'vout', 'vtime', 'vring', 'vfollow', 'vblack', 'vsurvey', 'vvm'];
 const SETTING_SECTIONS = [...VOIP_SECTIONS, 'vai', 'vbook', 'vcrm', 'vapi', 'vsms', 'billing', 'usage', 'vbackup', 'sys', 'users', 'tenants'];
-const PLATFORM_SECTIONS = new Set(['vtrunk', 'tenants', 'vbackup', 'billing', 'usage', 'sys']);
+const PLATFORM_SECTIONS = new Set(['tenants', 'vbackup', 'billing', 'usage', 'sys']);
 /** Temporarily hidden for everyone (tenant + platform): AI phone receptionist UI. Other AI (تحلیل / مدل) stays. */
 const HIDDEN_SECTIONS = new Set(['vagent', 'aiconv']);
 const CAN = (section, action = 'view') => {
   if (HIDDEN_SECTIONS.has(section)) return false;
+  if (section === 'vtrunk') return true; // every signed-in user manages trunks
   if (ME.tenantId && PLATFORM_SECTIONS.has(section)) return false;
   if (ME.role === 'admin' && !ME.tenantId) return true;
   return !!(ME.perms && ME.perms[section] && ME.perms[section].includes(action));
@@ -34,6 +37,66 @@ const VOIP_KEYS = ['vmbox', 'survey', 'prefagent', 'oroutes', 'routes', 'tgroups
 // Live fields come from AMI and are never written back.
 const LIVE_FIELDS = { exts: ['st'], vqs: ['waiting', 'sla'], trunks: ['reg', 'used'] };
 const WORKFLOW_KEYS = ['follow', 'doneAt', 'notes'];
+
+/** Client-side filter/sort for the platform-admin tenant table (mirrors API helper semantics). */
+const DAY_MS = 86400e3;
+const tenantExpiryMs = (expiresAt, now = Date.now()) => {
+  if (!expiresAt) return null;
+  const t = new Date(expiresAt).getTime();
+  return Number.isNaN(t) ? null : t - now;
+};
+const tenantExpiryTone = (t, now = Date.now()) => {
+  if (t.expired || t.accessReason === 'expired') return 'expired';
+  const ms = tenantExpiryMs(t.expiresAt, now);
+  if (ms == null) return 'none';
+  if (ms < 0) return 'expired';
+  if (ms <= 7 * DAY_MS) return 'soon';
+  if (ms <= 30 * DAY_MS) return 'warn';
+  return 'ok';
+};
+const filterTenantRows = (rows, opts = {}, now = Date.now()) => {
+  const q = String(opts.q || '').trim().toLowerCase();
+  const expiredOnly = !!opts.expiredOnly;
+  const expiringDays = opts.expiringDays > 0 ? Math.floor(opts.expiringDays) : null;
+  const minCalls = opts.minCalls != null && opts.minCalls !== '' ? Number(opts.minCalls) : null;
+  const maxCalls = opts.maxCalls != null && opts.maxCalls !== '' ? Number(opts.maxCalls) : null;
+  const minAppt = opts.minAppointments != null && opts.minAppointments !== '' ? Number(opts.minAppointments) : null;
+  const maxAppt = opts.maxAppointments != null && opts.maxAppointments !== '' ? Number(opts.maxAppointments) : null;
+  let out = (rows || []).filter(t => {
+    if (q) {
+      const hay = `${t.name || ''} ${t.slug || ''} ${(t.dids || []).map(d => d.did).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const ms = tenantExpiryMs(t.expiresAt, now);
+    const isExpired = !!t.expired || t.accessReason === 'expired' || (ms != null && ms < 0);
+    if (expiredOnly && !isExpired) return false;
+    if (expiringDays != null) {
+      if (isExpired || ms == null || ms > expiringDays * DAY_MS) return false;
+    }
+    const calls = Number(t.callCount) || 0;
+    const appts = Number(t.appointmentCount) || 0;
+    if (minCalls != null && !Number.isNaN(minCalls) && calls < minCalls) return false;
+    if (maxCalls != null && !Number.isNaN(maxCalls) && calls > maxCalls) return false;
+    if (minAppt != null && !Number.isNaN(minAppt) && appts < minAppt) return false;
+    if (maxAppt != null && !Number.isNaN(maxAppt) && appts > maxAppt) return false;
+    return true;
+  });
+  const sort = opts.sort || 'expiresAsc';
+  const expKey = t => {
+    const ms = tenantExpiryMs(t.expiresAt, now);
+    return ms == null ? Number.POSITIVE_INFINITY : ms;
+  };
+  out = [...out].sort((a, b) => {
+    if (sort === 'expiresDesc') return expKey(b) - expKey(a);
+    if (sort === 'callsDesc') return (Number(b.callCount) || 0) - (Number(a.callCount) || 0);
+    if (sort === 'callsAsc') return (Number(a.callCount) || 0) - (Number(b.callCount) || 0);
+    if (sort === 'appointmentsDesc') return (Number(b.appointmentCount) || 0) - (Number(a.appointmentCount) || 0);
+    if (sort === 'appointmentsAsc') return (Number(a.appointmentCount) || 0) - (Number(b.appointmentCount) || 0);
+    if (sort === 'nameAsc') return String(a.name || '').localeCompare(String(b.name || ''), 'fa');
+    return expKey(a) - expKey(b);
+  });
+  return out;
+};
 
 const strip = (k, v) => {
   const f = LIVE_FIELDS[k];
@@ -53,6 +116,8 @@ class LiveApp extends React.Component {
     OPS = b.operators;
     this.tenantInfo = b.tenant || null;
     this.applyBoot(b);
+    // Named booking destinations (book:<id>) are needed on IVR pages too — load once at boot.
+    if (CAN('vbook')) this.loadBooking();
     this.audio = new Audio();
     this.audio.preload = 'auto';
     this.audio.onended = () => this.setState({ paused: true });
@@ -91,6 +156,9 @@ class LiveApp extends React.Component {
         setTimeout(() => this.openFileByPhone(phone), 80);
       }
     } catch (e) { /* ignore */ }
+    // Hash deep-links: #vbook/ready, #vivr, #settings — restored in applyBoot callback.
+    this._onHashChange = () => this.applyRouteFromHash();
+    window.addEventListener('hashchange', this._onHashChange);
   }
 
   teardown() {
@@ -102,6 +170,7 @@ class LiveApp extends React.Component {
     this.audio && this.audio.pause();
     this.sock && this.sock.disconnect();
     window.removeEventListener('beforeunload', this.flush);
+    if (this._onHashChange) window.removeEventListener('hashchange', this._onHashChange);
   }
 
   applyBoot(b) {
@@ -110,7 +179,102 @@ class LiveApp extends React.Component {
     VOIP_KEYS.forEach(k => { this.synced[k] = JSON.stringify(strip(k, st[k])); });
     WORKFLOW_KEYS.forEach(k => { this.synced[k] = { ...(st[k] || {}) }; });
     this.remote = true;
-    this.setState({ ...st, selRoute: (st.routes[0] || {}).id, selIvr: (st.ivrs[0] || {}).id, selFm: (st.exts.find(e => st.fmes[e.n]) || st.exts[0] || {}).n }, () => { this.remote = false; });
+    this.setState({ ...st, selRoute: (st.routes[0] || {}).id, selIvr: (st.ivrs[0] || {}).id, selFm: (st.exts.find(e => st.fmes[e.n]) || st.exts[0] || {}).n }, () => {
+      this.remote = false;
+      if (this.parseRouteHash()) this.applyRouteFromHash();
+      else this.syncHashToLocation();
+      this.maybeShowTrunkOnboarding(st.trunks);
+    });
+  }
+
+  /** Empty logical shsms card with no activated DID — not a real trunk yet. */
+  isEmptyShsmsPlaceholder(t) {
+    if (!t) return false;
+    const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!shsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some(x => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
+  tenantHasRealTrunk(trunks) {
+    const list = Array.isArray(trunks) ? trunks : [];
+    if (list.some(t => t && !this.isEmptyShsmsPlaceholder(t))) return true;
+    const dids = (this.tenantInfo && this.tenantInfo.dids)
+      || (this.state.accountData && this.state.accountData.dids)
+      || [];
+    return Array.isArray(dids) && dids.length > 0;
+  }
+
+  /** First-login tutorial when a tenant has no real trunks / numbers yet. */
+  maybeShowTrunkOnboarding(trunks) {
+    if (!ME.tenantId) return;
+    const list = Array.isArray(trunks) ? trunks : (this.state.trunks || []);
+    if (this.tenantHasRealTrunk(list)) return;
+    const key = 'cc.onboard.trunk.' + ME.tenantId;
+    try { if (localStorage.getItem(key) === '1') return; } catch (_) { /* ignore */ }
+    this.setState({ trunkOnboard: { step: 0 } });
+  }
+
+  dismissTrunkOnboarding(opts = {}) {
+    const key = 'cc.onboard.trunk.' + (ME.tenantId || 'x');
+    try { localStorage.setItem(key, '1'); } catch (_) { /* ignore */ }
+    this.setState({ trunkOnboard: null });
+    if (opts.goTrunks) {
+      this.setState({ page: 'vtrunk', form: null, voipOpen: true });
+      // Explicit user CTA — create the logical card, then open add-number modal.
+      this.ensureTenantShsmsTrunk().then(() => {
+        this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: (this.tenantInfo && this.tenantInfo.name) || '' });
+      });
+    }
+  }
+
+  renderTrunkOnboarding() {
+    const o = this.state.trunkOnboard;
+    if (!o || !ME.tenantId) return null;
+    const steps = [
+      { t: 'ترانک shsms بسازید', d: 'از تنظیمات VoIP → ترانک‌ها، دکمه «ترانک shsms» را بزنید تا خط منطقی shsms برای حساب شما آماده شود.' },
+      { t: 'کد فعال‌سازی را بچسبانید', d: 'کد ۶۴ کاراکتری را از پنل shsms کپی کنید و با «افزودن شماره» روی کارت ترانک (یا همین راهنما) بچسبانید تا شماره ۳۱۹۸۵ وصل شود.' },
+      { t: 'شماره را مدیریت کنید', d: 'بعد از فعال‌سازی می‌توانید شماره را ببینید و در صورت نیاز با تأیید حذف کنید، یا شماره دیگری اضافه کنید.' },
+    ];
+    const i = Math.min(Math.max(0, o.step || 0), steps.length - 1);
+    const s = steps[i];
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{ position: 'fixed', inset: 0, zIndex: 250, background: 'rgba(11,37,69,.52)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: 22, padding: '24px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', padding: '3px 10px', borderRadius: 999, width: 'max-content' }}>راهنمای شروع · ترانک و شماره</div>
+          <div style={{ fontWeight: 800, fontSize: 18, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>هنوز ترانکی تعریف نشده</div>
+          <div style={{ fontSize: 13, color: '#5B6B82', lineHeight: 1.85 }}>برای دریافت تماس ورودی، ترانک shsms و یک شماره فعال لازم است. این سه گام کوتاه را دنبال کنید:</div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {steps.map((_, idx) => (
+              <div key={idx} style={{ flex: 1, height: 4, borderRadius: 999, background: idx <= i ? '#0E7C7B' : '#E3E8EF' }} />
+            ))}
+          </div>
+          <div style={{ background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 14, padding: '14px 14px' }}>
+            <div style={{ fontSize: 12, color: '#7A889C', fontWeight: 700, marginBottom: 4 }}>گام {(i + 1).toLocaleString('fa-IR')} از {steps.length.toLocaleString('fa-IR')}</div>
+            <div style={{ fontWeight: 800, fontSize: 15, color: '#0B2545', marginBottom: 6 }}>{s.t}</div>
+            <div style={{ fontSize: 13, color: '#3A4A63', lineHeight: 1.85 }}>{s.d}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {i < steps.length - 1 ? (
+              <button type="button" onClick={() => this.setState({ trunkOnboard: { step: i + 1 } })} style={{ border: 'none', background: 'linear-gradient(135deg,#0B2545,#1D4E89)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>بعدی</button>
+            ) : (
+              <button type="button" onClick={() => this.dismissTrunkOnboarding({ goTrunks: true })} style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#0A5C5B)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>شروع از ترانک‌ها</button>
+            )}
+            {i > 0 ? (
+              <button type="button" onClick={() => this.setState({ trunkOnboard: { step: i - 1 } })} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>قبلی</button>
+            ) : null}
+            <button type="button" onClick={() => this.dismissTrunkOnboarding({ goTrunks: true })} style={{ border: '1px solid #C7E6E3', background: '#E3F2F1', color: '#0A5C5B', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13 }}>رفتن به ترانک‌ها</button>
+            <button type="button" onClick={() => this.dismissTrunkOnboarding()} style={{ border: 'none', background: 'transparent', color: '#7A889C', padding: '10px 8px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, marginRight: 'auto' }}>فعلاً نه</button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   applyRemote(patch) {
@@ -132,7 +296,14 @@ class LiveApp extends React.Component {
         return live ? { ...e, ...live } : { ...e, st: 'offline' };
       }),
       vqs: st.vqs.map(q => l.queues && l.queues[q.id] ? { ...q, ...l.queues[q.id] } : q),
-      trunks: st.trunks.map(t => l.trunks && l.trunks[t.id] ? { ...t, ...l.trunks[t.id] } : t),
+      trunks: st.trunks.map(t => {
+        const live = l.trunks && l.trunks[t.id];
+        if (!live) return t;
+        // Logical shsms is not a SIP peer — never paint AMI "registered" from a shared trunk id.
+        const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+        if (shsms) return { ...t, used: 0, reg: false };
+        return { ...t, ...live };
+      }),
     }), () => { this.remote = false; });
   }
 
@@ -149,6 +320,7 @@ class LiveApp extends React.Component {
 
   componentDidUpdate(prevProps, prev) {
     const s = this.state;
+    if (prev.page !== s.page || prev.bkgFocusTab !== s.bkgFocusTab) this.syncHashToLocation();
     if (this.audio) {
       if (this.audio.playbackRate !== s.speed) this.audio.playbackRate = s.speed;
       if (s.pid && Math.abs(this.audio.currentTime - s.pos) > 0.6) this.audio.currentTime = s.pos;
@@ -160,8 +332,20 @@ class LiveApp extends React.Component {
     if (s.page === 'vbackup' && prev.page !== 'vbackup') this.loadBackups();
     if (s.page === 'vai' && prev.page !== 'vai') this.loadAi();
     if (s.page === 'vcrm' && prev.page !== 'vcrm') this.loadCrm();
+    if (s.page === 'vbook' && prev.page !== 'vbook') this.loadBooking();
+    // IVR destination picker needs named booking destinations even if user never opened نوبت‌دهی this session.
+    if (s.page === 'vivr' && prev.page !== 'vivr' && CAN('vbook') && !s.bkgLoaded) this.loadBooking();
+    if (s.page === 'bookings' && (prev.page !== 'bookings' || prev.bcRange !== s.bcRange || prev.bcFrom !== s.bcFrom || prev.bcTo !== s.bcTo)) this.loadBookingCalls();
+    if (s.page === 'breport' && (prev.page !== 'breport' || prev.brRange !== s.brRange || prev.brFrom !== s.brFrom || prev.brTo !== s.brTo)) this.loadBookingReport();
+    if (s.page === 'bsurvey' && (prev.page !== 'bsurvey' || prev.bsRange !== s.bsRange)) this.loadBookingSurveys();
     if (s.page === 'users' && prev.page !== 'users') this.loadUsers();
     if (s.page === 'tenants' && prev.page !== 'tenants') this.loadTenants();
+    if (s.page === 'storagePkgs' && prev.page !== 'storagePkgs') this.loadStoragePackages();
+    if (s.page === 'vtrunk' && prev.page !== 'vtrunk') {
+      if (CAN('tenants')) this.loadTenants();
+      // Do not auto-ensure shsms here — that left empty "active" trunks for tenants with no numbers.
+      if (ME.tenantId) this.loadAccount();
+    }
     if (s.page === 'dids' && (prev.page !== 'dids' || prev.didInvStatus !== s.didInvStatus || prev.didInvPage !== s.didInvPage || prev.didInvTick !== s.didInvTick)) this.loadDidInventory();
     if (s.page === 'account' && prev.page !== 'account') this.loadAccount();
     if (s.page === 'creports' && prev.page !== 'creports') this.loadCReports();
@@ -181,6 +365,7 @@ class LiveApp extends React.Component {
       if (CAN('vapi')) this.loadApi();
       if (CAN('vbackup')) this.loadBackups();
       if (CAN('vcrm')) this.loadCrm();
+      if (CAN('vbook')) this.loadBooking();
       if (CAN('vagent')) this.loadAgent();
       if (CAN('vsms')) this.loadSmsButtons();
       if (CAN('tenants')) this.loadTenants();
@@ -552,7 +737,7 @@ class LiveApp extends React.Component {
     const go = page => () => { this.setState({ page }); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } };
     const n = x => (x || []).length;
     const online = (s.exts || []).filter(e => e.st && e.st !== 'offline').length;
-    const ai = s.aiData && s.aiData.settings, wh = s.apiData && s.apiData.settings, crm = s.crmData && s.crmData.settings, ag = s.agData && s.agData.settings;
+    const ai = s.aiData && s.aiData.settings, wh = s.apiData && s.apiData.settings, crm = s.crmData && s.crmData.settings, ag = s.agData && s.agData.settings, bkg = s.bkgData && s.bkgData.settings;
     const bks = s.bk ? s.bk.items.filter(b => b.status === 'done') : null;
     const ok = '#3d6a0c', off = '#8b8e89';
     const sv = s.survey || {}, svReady = (sv.qs || []).filter(q => q.snd && (s.snds || []).some(x => x.id === q.snd)).length;
@@ -590,31 +775,36 @@ class LiveApp extends React.Component {
         card('vblack', 'لیست سیاه', I.block, 'مسدود کردن شماره‌های مزاحم و تماس ناشناس', n(s.blist) + ' شماره مسدود', null, R),
       ] },
       { title: 'یکپارچه‌سازی', sub: 'اتصال به سرویس‌های بیرونی', items: [
-        card('vai', 'هوش مصنوعی', I.ai, 'تبدیل گفتار به متن و تحلیل خودکار پیام‌ها: مدل، آدرس و کلید', ai ? (ai.enabled ? 'فعال · ' + (ai.llmProvider === 'claude' ? 'Claude' : ai.llmProvider === 'openai' ? 'OpenAI-سازگار' : 'کلیدواژه‌ای') : 'غیرفعال') : '…', ai && ai.enabled ? ok : off, K),
+        card('vai', 'هوش مصنوعی', I.ai, 'تبدیل گفتار به متن و تحلیل خودکار پیام‌ها: مدل، آدرس و کلید', ai ? (ai.enabled ? 'فعال · STT ' + (ai.sttProvider === 'shsms' ? 'SHSMS' : ai.sttProvider === 'openai' ? 'OpenAI' : ai.sttProvider === 'custom' ? 'اختصاصی' : 'خاموش') + ' · ' + (ai.llmProvider === 'shsms' ? 'SHSMS' : ai.llmProvider === 'claude' ? 'Claude' : ai.llmProvider === 'openai' ? 'OpenAI-سازگار' : 'کلیدواژه‌ای') : 'غیرفعال') : '…', ai && ai.enabled ? ok : off, K),
+        card('vbook', 'نوبت‌دهی تلفنی', I.clock, 'اتصال به سامانه نوبت‌دهی کلینیک: آدرس دامنه، نام کاربری و رمز؛ کلید ۲ منوی IVR', bkg ? (bkg.enabled ? 'فعال · کد ' + (bkg.code || '—') + (s.bkgData.status.listening ? '' : ' · سرویس متوقف') : 'غیرفعال') : '…', bkg && bkg.enabled ? (s.bkgData.status.listening ? ok : '#b42318') : off, G),
         card('vcrm', 'سامانه بیماران (نام تماس‌گیرنده)', I.user, 'نمایش نام بیمار روی گوشی و در پنل، از API سامانه بیماران کلینیک', crm ? (crm.enabled ? 'فعال · ' + (s.crmData.status.named || 0).toLocaleString('fa-IR') + ' نام' : 'غیرفعال') : '…', crm && crm.enabled ? ok : off, K),
         card('usage', 'مصرف توکن هوش مصنوعی', I.coin, 'توکن و هزینه دلاری هر روز، هر بخش و هر مدل؛ جدول قیمت', 'گزارش مصرف', null, K),
-        card('vsms', 'پیامک', I.chat, 'دکمه‌های ارسال پیامک در هر تماس: یادآوری نوبت، لینک اپلیکیشن، آدرس و…؛ توکن پنل SHSMS و قالب‌ها', (s.smsBtns && s.smsBtns.enabled) ? (s.smsBtns.dryRun ? 'حالت آزمایشی' : 'فعال') + ' · ' + s.smsBtns.buttons.length + ' دکمه' : 'غیرفعال', s.smsBtns && s.smsBtns.enabled ? ok : off, K),
+        card('vsms', 'پیامک', I.chat, 'کلید SHSMS مشترک و دکمه‌های پیامک روی تماس‌ها', (s.smsBtns && s.smsBtns.enabled) ? (s.smsBtns.dryRun ? 'حالت آزمایشی' : 'فعال') + ' · ' + s.smsBtns.buttons.length + ' دکمه' : 'غیرفعال', s.smsBtns && s.smsBtns.enabled ? ok : off, K),
         card('vapi', 'ارسال تماس‌ها (API)', I.code, 'ارسال اطلاعات هر تماس بعد از پایان به آدرس دلخواه', wh ? (wh.enabled ? 'فعال' : 'غیرفعال') : '…', wh && wh.enabled ? ok : off, K),
       ] },
       { title: 'حساب و شماره‌ها', sub: 'شماره‌های اختصاصی این مستأجر', items: [
-        card('account', 'شماره‌های من', I.phone, 'شماره‌های DID تخصیص‌شده به حساب شما برای تماس ورودی (IVR) و نمایش در پنل', (this.tenantInfo && (this.tenantInfo.dids || []).length)
-          ? ((this.tenantInfo.dids || []).length.toLocaleString('fa-IR') + ' شماره')
-          : 'مشاهده شماره‌های اختصاصی', null, G),
+        card('account', 'شماره‌های من و فضای ذخیره‌سازی', I.phone, 'شماره‌های DID، وضعیت اشتراک، و خرید بستهٔ فضای ضبط/صوت از بسته‌های دیلر', (this.tenantInfo && this.tenantInfo.storage)
+          ? (Math.min(100, this.tenantInfo.storage.pct || 0).toLocaleString('fa-IR') + '٪ مصرف فضا')
+          : ((this.tenantInfo && (this.tenantInfo.dids || []).length)
+            ? ((this.tenantInfo.dids || []).length.toLocaleString('fa-IR') + ' شماره')
+            : 'خرید فضا و مشاهده DID'), (this.tenantInfo && this.tenantInfo.storage && this.tenantInfo.storage.pct >= 80) ? '#b42318' : null, G),
       ] },
       { title: 'نگهداری و چندمستأجری', sub: 'مستأجرها، کاربران و بکاپ', items: [
-        card('tenants', 'مستأجرها و DID (۳۱۹۸۵)', I.phone, 'ساخت مستأجر، تخصیص شماره‌های ۳۱۹۸۵۰۰۰ تا ۳۱۹۸۵۹۹۹، مقصد ورودی هر مستأجر', s.tenantsData ? s.tenantsData.tenants.length + ' مستأجر · ' + (s.tenantsData.pool?.free || 0).toLocaleString('fa-IR') + ' DID آزاد' : 'مدیریت چندمستأجری · کلیک کنید', null, G),
+        card('tenants', 'مستأجرها و DID (۳۱۹۸۵)', I.phone, 'جدول مستأجرها با فیلتر انقضا، تعداد تماس/نوبت، تخصیص DID و ورود به پنل', s.tenantsData ? s.tenantsData.tenants.length + ' مستأجر · ' + (s.tenantsData.pool?.free || 0).toLocaleString('fa-IR') + ' DID آزاد' : 'مدیریت چندمستأجری · کلیک کنید', null, G),
+        card('storagePkgs', 'بسته‌های فضای ذخیره‌سازی (دیلر)', I.db, 'تعریف بسته‌های گیگابایتی و قیمت تومان برای فروش به مستأجرها؛ هر تعداد که بخواهید', s.storagePkgsData ? ((s.storagePkgsData.packages || []).length.toLocaleString('fa-IR') + ' بسته') : 'قیمت‌گذاری فضای ضبط و صوت', null, A),
         card('dids', 'فهرست کامل DID (۳۱۹۸۵)', I.phone, 'همه شماره‌های ۳۱۹۸۵۰۰۰ تا ۳۱۹۸۵۹۹۹ به‌ترتیب: آزاد یا تخصیص‌شده به مستأجر/کاربر', s.tenantsData?.pool ? (s.tenantsData.pool.assigned || 0).toLocaleString('fa-IR') + ' تخصیص · ' + (s.tenantsData.pool.free || 0).toLocaleString('fa-IR') + ' آزاد' : '۱۰۰۰ شماره · جستجو و فیلتر', null, G),
         card('users', 'کاربران و دسترسی‌ها', I.user, 'تعریف کاربر، نقش، دسترسی به هر بخش و غیرفعال یا حذف کردن کاربر', s.usersData ? s.usersData.users.length + ' کاربر' : 'مدیریت کاربران', null, B),
         card('vbackup', 'بکاپ و بازیابی', I.db, 'بکاپ گرفتن از بخش‌های دلخواه، دانلود و بازیابی', bks ? bks.length + ' بکاپ' + (s.bk.schedule && s.bk.schedule.enabled ? ' · خودکار فعال' : '') : '…', null, G),
       ] },
     ];
-    const TITLES = { vext: 'داخلی‌ها', vtrunk: 'ترانک‌ها', vqueue: 'صف‌ها', vivr: 'منوهای IVR', vsound: 'صداها', vroute: 'مسیرهای ورودی', vout: 'مسیرهای خروجی', vtime: 'شرایط و گروه‌های زمانی', vring: 'گروه زنگ', vfollow: 'دنبال‌کردن تماس', vblack: 'لیست سیاه', vsurvey: 'نظرسنجی بعد از تماس', vai: 'هوش مصنوعی', vcrm: 'سامانه بیماران (نام تماس‌گیرنده)', vagent: 'دستیار هوشمند تلفنی', usage: 'مصرف توکن هوش مصنوعی', vapi: 'ارسال تماس‌ها (API)', vbackup: 'بکاپ و بازیابی' };
+    const TITLES = { vext: 'داخلی‌ها', vtrunk: 'ترانک‌ها', vqueue: 'صف‌ها', vivr: 'منوهای IVR', vsound: 'صداها', vroute: 'مسیرهای ورودی', vout: 'مسیرهای خروجی', vtime: 'شرایط و گروه‌های زمانی', vring: 'گروه زنگ', vfollow: 'دنبال‌کردن تماس', vblack: 'لیست سیاه', vsurvey: 'نظرسنجی بعد از تماس', vai: 'هوش مصنوعی', vbook: 'نوبت‌دهی تلفنی', vcrm: 'سامانه بیماران (نام تماس‌گیرنده)', vagent: 'دستیار هوشمند تلفنی', usage: 'مصرف توکن هوش مصنوعی', vapi: 'ارسال تماس‌ها (API)', vbackup: 'بکاپ و بازیابی' };
     TITLES.users = 'کاربران و دسترسی‌ها';
     TITLES.tenants = 'مستأجرها و تخصیص DID';
+    TITLES.storagePkgs = 'بسته‌های فضای ذخیره‌سازی';
     TITLES.dids = 'فهرست کامل DID';
     TITLES.vvm = 'صندوق پیام صوتی';
     TITLES.vsms = 'پیامک';
-    TITLES.account = 'شماره‌های من';
+    TITLES.account = 'شماره‌های من و فضای ذخیره‌سازی';
     const shown = groups.map(g => ({
       ...g,
       items: g.items.filter(it => it.page === 'account' ? !!ME.tenantId : canPage(it.page)),
@@ -835,6 +1025,602 @@ class LiveApp extends React.Component {
       ivrT: { bg: f.codeInIvr !== false ? '#8DC63F' : '#d9dad6', j: f.codeInIvr !== false ? 'flex-end' : 'flex-start' }, togIvr: () => setF({ codeInIvr: f.codeInIvr === false }),
       recT: { bg: f.record !== false ? '#8DC63F' : '#d9dad6', j: f.record !== false ? 'flex-end' : 'flex-start' }, togRec: () => setF({ record: f.record === false }),
       txT: { bg: f.keepTranscript !== false ? '#8DC63F' : '#d9dad6', j: f.keepTranscript !== false ? 'flex-end' : 'flex-start' }, togTx: () => setF({ keepTranscript: f.keepTranscript === false }),
+    } };
+  }
+
+  /** The stages of a booking call, as the server's report counts them (booking.ts STAGES). */
+  bookStages() {
+    return [['enter', 'ورود به منو'], ['treated', 'سؤال اول (ویزیت اول)'], ['times', 'شنیدن زمان خالی'], ['chosen', 'انتخاب زمان'], ['nat', 'کد ملی'], ['mobile', 'تأیید موبایل'], ['booked', 'ثبت نوبت'], ['survey', 'نظرسنجی']];
+  }
+
+  bookRange(key) {
+    const n = { today: [0, 0], yesterday: [1, 1], d7: [6, 0], d30: [29, 0], d90: [89, 0] }[key] || [29, 0];
+    return { from: jAdd(-n[0]), to: jAdd(-n[1]) };
+  }
+
+  // ---- «گزارش نوبت‌دهی» (reports): funnel, where callers stop, days, hours, choices, surveys, errors
+  async loadBookingReport() {
+    const range = this.state.brRange || 'today';
+    let from, to;
+    if (range === 'custom') {
+      from = this.state.brFrom || TODAY; to = this.state.brTo || TODAY;
+      if (!from || !to) return;
+    } else {
+      ({ from, to } = this.bookRange(range));
+    }
+    const q = '?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
+    try {
+      const [r, c] = await Promise.all([api('/booking-report' + q), CAN('bookings') ? api('/booking-calls' + q).catch(() => null) : Promise.resolve(null)]);
+      this.setState({ brData: r, brCalls: c });
+    } catch (e) { this.toast('بارگذاری گزارش نوبت‌دهی ناموفق بود: ' + e.message); }
+  }
+
+  bookingReportVals(s) {
+    const { RES, fa } = this.bookMeta();
+    const d = s.brData;
+    const range = s.brRange || 'today';
+    const brFrom = s.brFrom || TODAY; const brTo = s.brTo || TODAY;
+    const pill = on => ({ bg: on ? '#0B2545' : '#fff', fg: on ? '#fff' : '#3A4A63', bd: on ? '#0B2545' : '#E3E8EF' });
+    const pct = (a, b) => (b ? fa(Math.round(a / b * 1000) / 10) + '٪' : '—');
+    const w = (n, max) => Math.max(n ? 2 : 0, Math.round(n / Math.max(1, max) * 100)) + '%';
+    const wd = date => { try { return new Intl.DateTimeFormat('fa-IR', { weekday: 'short' }).format(jToDate(date)); } catch { return ''; } };
+    const stop = s.brStop || '';
+    const calls = s.brCalls ? s.brCalls.items : [];
+    if (!d) return { brp: { loading: true, ready: false, ranges: [], kpis: [] } };
+    const T = d.totals;
+    const fMax = Math.max(1, ...d.funnel.map(x => x.n));
+    const sMax = Math.max(1, ...d.stops.map(x => x.n));
+    const dMax = Math.max(1, ...d.days.map(x => x.calls));
+    const hMax = Math.max(1, ...d.hours.map(x => x.calls));
+    const wMax = Math.max(1, ...d.weekdays.map(x => x.calls));
+    const WDN = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+    const sv = d.survey, svMax = Math.max(1, ...sv.dist.map(x => x.count));
+    const oKeys = ['1', '2', '3', '4', '5+'], oMax = Math.max(1, ...oKeys.map(k => d.offersToYes[k] || 0));
+    const rMax = Math.max(1, ...d.results.map(x => x.n));
+    const stuck = calls.filter(r => r.stop === stop);
+    const LAT = { apiTimes: 'استعلام زمان‌های خالی', apiStore: 'ثبت نوبت', apiTrack: 'استعلام با کد پیگیری', apiCancel: 'لغو نوبت', apiApprove: 'تأیید یادآوری', apiMata: 'پیامک لینک ماتا' };
+    const SENT = { positive: ['مثبت', '#0A5C5B'], neutral: ['خنثی', '#3A4A63'], negative: ['منفی', '#b42318'] };
+    const sTot = Object.values(sv.sentiment).reduce((a, b) => a + b, 0);
+    const { from, to } = range === 'custom' ? { from: brFrom, to: brTo } : this.bookRange(range);
+    return { brp: {
+      loading: false, ready: true,
+      ranges: [['today', 'امروز'], ['yesterday', 'دیروز'], ['d7', '۷ روز'], ['d30', '۳۰ روز'], ['d90', '۹۰ روز'], ['custom', 'بازه دلخواه']].map(([k, label]) => ({ label, ...pill(range === k), pick: () => this.setState({ brRange: k, brData: null, brStop: '' }) })),
+      isCustom: range === 'custom', brFrom, brTo,
+      setFrom: v => this.setState({ brFrom: v, brData: null }),
+      setTo: v => this.setState({ brTo: v, brData: null }),
+      rangeText: fa(d.from) + ' تا ' + fa(d.to),
+      excel: () => { const a = document.createElement('a'); a.href = api.url('/booking-report/export', { from, to }); a.click(); },
+      kpis: [
+        { label: 'تماس با نوبت‌دهی', value: fa(T.calls), sub: fa(T.callers) + ' شماره یکتا', color: '#16213A' },
+        { label: 'وارد ثبت نوبت شدند', value: fa(T.book), sub: 'بیمار جدید (ویزیت اول)', color: '#1D4E89' },
+        { label: 'نوبت گرفتند', value: fa(T.booked), sub: 'نرخ تبدیل ' + (T.conv == null ? '—' : fa(T.conv) + '٪'), color: '#0A5C5B' },
+        { label: 'نوبت نگرفتند', value: fa(T.notBooked), sub: fa(T.todo) + ' پیگیری‌نشده', color: '#b42318' },
+        { label: 'بیمار قبلی · لینک ماتا', value: fa(T.mata), sub: fa(T.mataSent) + ' پیامک ارسال شد', color: '#6a4b9c' },
+        { label: 'پیگیری با کد', value: fa(T.follow), sub: fa(T.followFound) + ' نوبت پیدا شد · ' + fa(T.cancelled) + ' لغو', color: '#8a5a00' },
+        { label: 'تماس یادآوری', value: fa(T.reminders), sub: fa(T.confirmed) + ' تأیید', color: '#3A4A63' },
+        { label: 'نظرسنجی', value: T.surveyAvg == null ? '—' : fa(T.surveyAvg) + ' از ۵', sub: fa(T.surveys) + ' پاسخ', color: '#d48806' },
+        { label: 'میانگین زمان پیشنهادی تا تأیید', value: T.avgOffers == null ? '—' : fa(T.avgOffers), sub: 'زمان', color: '#16213A' },
+        { label: 'مدت تماس منجر به نوبت', value: T.avgSecsBooked == null ? '—' : fa(Math.floor(T.avgSecsBooked / 60)) + ':' + fa(String(T.avgSecsBooked % 60).padStart(2, '0')), sub: 'میانگین همه: ' + (T.avgSecsAll == null ? '—' : fa(T.avgSecsAll) + ' ثانیه'), color: '#16213A' },
+        { label: 'خطای سامانه نوبت‌دهی', value: fa(T.errors), color: T.errors ? '#b42318' : '#16213A' },
+      ],
+      funnel: d.funnel.map((x, i, a) => ({ label: x.label, n: fa(x.n), w: w(x.n, fMax), pct: pct(x.n, a[0].n), drop: i && a[i - 1].n > x.n ? fa(a[i - 1].n - x.n) + ' نفر' : '', hasDrop: !!(i && a[i - 1].n > x.n), col: x.key === 'booked' ? '#0E7C7B' : x.key === 'survey' ? '#d48806' : '#2a78d6' })),
+      stops: d.stops.map(x => ({ label: x.label, n: fa(x.n), w: w(x.n, sMax), on: stop === x.key, bd: stop === x.key ? '#0B2545' : '#E3E8EF', bg: stop === x.key ? '#F2F6FB' : '#fff', pct: pct(x.n, T.notBooked), pick: () => this.setState({ brStop: stop === x.key ? '' : x.key }) })),
+      hasStuck: !!stop, stuckTitle: stop ? 'تماس‌هایی که در «' + (Object.fromEntries(this.bookStages())[stop] || stop) + '» ماندند · ' + fa(stuck.length) : '',
+      stuckEmpty: !!stop && !stuck.length, noCalls: !!stop && !s.brCalls,
+      stuck: stuck.slice(0, 60).map(r => { const x = RES[r.result] || [r.result, '#EEF1F5', '#3A4A63']; return { when: fa(r.date) + ' · ' + fa(r.time), name: r.name || 'شماره ناشناس', phone: fa(r.caller || r.mobile || '—'), resText: x[0], resBg: x[1], resFg: x[2], open: () => this.openBooking(r.id), call: () => this.startCall({ name: r.name || r.caller, phone: r.caller, phoneRaw: r.caller, vmId: null }), canCall: !!r.caller }; }),
+      hasDays: d.days.length > 0, noDays: !d.days.length,
+      days: d.days.map(x => ({ date: fa(x.date.slice(5)), wd: wd(x.date), calls: fa(x.calls), h: Math.round(x.calls / dMax * 100) + '%',
+        hb: Math.round(x.booked / dMax * 100) + '%', hn: Math.round(x.notBooked / dMax * 100) + '%', hm: Math.round((x.mata + x.follow) / dMax * 100) + '%',
+        tip: x.date + ' · تماس ' + x.calls + ' · نوبت ' + x.booked + ' · نگرفتند ' + x.notBooked + ' · ماتا/پیگیری ' + (x.mata + x.follow) })),
+      dayRows: d.days.slice().reverse().map(x => ({ date: fa(x.date), wd: wd(x.date), calls: fa(x.calls), callers: fa(x.callers), book: fa(x.book), booked: fa(x.booked), notBooked: fa(x.notBooked), conv: pct(x.booked, x.book),
+        mata: fa(x.mata), follow: fa(x.follow), cancelled: fa(x.cancelled), reminders: fa(x.reminders), survey: x.surveyAvg == null ? '—' : fa(x.surveyAvg), errors: fa(x.errors),
+        stops: d.stops.map(st => ({ n: x.stops[st.key] ? fa(x.stops[st.key]) : '·', fg: x.stops[st.key] ? '#b42318' : '#C3CBD6' })) })),
+      stopHeads: d.stops.map(x => ({ label: x.label })),
+      hours: d.hours.map(x => ({ label: fa(x.h), h: Math.round(x.calls / hMax * 100) + '%', hb: Math.round(x.booked / hMax * 100) + '%', tip: 'ساعت ' + x.h + ' · ' + x.calls + ' تماس · ' + x.booked + ' نوبت', n: x.calls ? fa(x.calls) : '' })),
+      weekdays: d.weekdays.map(x => ({ label: WDN[x.i], n: fa(x.calls), b: fa(x.booked), w: w(x.calls, wMax), wb: w(x.booked, wMax) })),
+      offers: oKeys.map(k => ({ label: k === '5+' ? '۵ و بیشتر' : fa(k), n: fa(d.offersToYes[k] || 0), w: w(d.offersToYes[k] || 0, oMax) })),
+      keyUse: [['next', 'زمان بعدی (۲)'], ['nextDay', 'روز بعد (۳)'], ['back', 'برگشت (*)'], ['silent', 'بدون پاسخ']].map(([k, label]) => ({ label, n: fa(d.keys[k] || 0) })),
+      svDist: sv.dist.slice().reverse().map(x => ({ label: '★'.repeat(x.n), n: fa(x.count), w: w(x.count, svMax), col: x.n >= 4 ? '#0E7C7B' : x.n === 3 ? '#d48806' : '#d92d20' })),
+      svWithText: fa(sv.withText), hasSent: sTot > 0,
+      sent: Object.entries(SENT).map(([k, [label, col]]) => ({ label, col, n: fa(sv.sentiment[k] || 0), w: sTot ? Math.round((sv.sentiment[k] || 0) / sTot * 100) + '%' : '0%' })),
+      hasCats: sv.cats.length > 0, cats: sv.cats.map(c => ({ label: c.name, n: fa(c.n), w: w(c.n, Math.max(...sv.cats.map(x => x.n))) })),
+      goSurveys: () => this.setState({ page: 'bsurvey', bsRange: range === 'yesterday' ? 'd7' : range }),
+      results: d.results.map(x => { const r = RES[x.key] || [x.label, '#EEF1F5', '#3A4A63']; return { label: x.label, n: fa(x.n), w: w(x.n, rMax), col: r[2] }; }),
+      hasLatency: d.latency.length > 0, latency: d.latency.map(x => ({ label: LAT[x.key] || x.key, ms: x.ms == null ? '—' : fa((x.ms / 1000).toFixed(1)) + ' ثانیه', n: fa(x.n) })),
+      hasErrors: d.lastErrors.length > 0, errors: d.lastErrors.map(e => ({ when: fa(e.date) + ' · ' + fa(e.time), text: e.error || '', open: () => this.openBooking(e.id) })),
+      goCalls: () => this.setState({ page: 'bookings' }),
+    } };
+  }
+
+  // ---- «نظرسنجی نوبت‌دهی» (AI menu): survey comments as text, grouped by the AI
+  async loadBookingSurveys() {
+    const { from, to } = this.bookRange(this.state.bsRange || 'today');
+    try { this.setState({ bsData: await api('/booking-surveys?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)) }); }
+    catch (e) { this.toast('بارگذاری نظرسنجی‌ها ناموفق بود: ' + e.message); }
+  }
+
+  async reanalyzeSurvey(id) {
+    this.setState(st => ({ bsBusy: { ...(st.bsBusy || {}), [id]: true } }));
+    try {
+      const r = await api('/booking-surveys/' + id + '/analyze', {});
+      this.setState(st => ({ bsData: st.bsData ? { ...st.bsData, items: st.bsData.items.map(x => (x.id === id ? { ...x, ...r } : x)) } : st.bsData }));
+      this.toast(r.state === 'done' ? 'تحلیل شد' : r.state === 'empty' ? 'پیام صوتی خالی بود' : 'تحلیل ناموفق بود: ' + (r.error || ''));
+    } catch (e) { this.toast('تحلیل ناموفق بود: ' + e.message); }
+    this.setState(st => ({ bsBusy: { ...(st.bsBusy || {}), [id]: false } }));
+  }
+
+  bookingSurveysVals(s) {
+    const { fa } = this.bookMeta();
+    const d = s.bsData;
+    const range = s.bsRange || 'today';
+    const f = { score: 'all', sent: 'all', q: '', ...(s.bsF || {}) };
+    const setF = o => this.setState({ bsF: { ...f, ...o } });
+    const pill = on => ({ bg: on ? '#0B2545' : '#fff', fg: on ? '#fff' : '#3A4A63', bd: on ? '#0B2545' : '#E3E8EF' });
+    const ranges = [['today', 'امروز'], ['d7', '۷ روز'], ['d30', '۳۰ روز'], ['d90', '۹۰ روز']].map(([k, label]) => ({ label, ...pill(range === k), pick: () => this.setState({ bsRange: k, bsData: null }) }));
+    if (!d) return { bsv: { loading: true, ready: false, ranges } };
+    const SENT = { positive: ['مثبت', '#E3F2F1', '#0A5C5B'], neutral: ['خنثی', '#EEF1F5', '#3A4A63'], negative: ['منفی', '#fdeceb', '#b42318'] };
+    const SC = { all: () => true, low: x => x.score <= 2, mid: x => x.score === 3, high: x => x.score >= 4 };
+    const q = f.q.trim();
+    const items = d.items.filter(x => (SC[f.score] || SC.all)(x) && (f.sent === 'all' || (x.ai && x.ai.sentiment === f.sent)) && (!q || (x.text || '').includes(q) || (x.ai && (x.ai.summary || '').includes(q)) || (x.caller || '').includes(q.replace(/\s/g, '')) || (x.name || '').includes(q)));
+    const view = x => {
+      const sn = x.ai ? SENT[x.ai.sentiment] || SENT.neutral : null, sid = 'bsv-' + x.id, playing = s.sndPlay === sid, busy = !!(s.bsBusy || {})[x.id];
+      const st = { done: '', queued: 'در صف تحلیل…', none: 'تحلیل نشده', failed: 'تحلیل ناموفق: ' + (x.error || ''), empty: 'پیام صوتی خالی بود (بیمار چیزی نگفت)' }[x.state] ?? '';
+      return {
+        id: x.id, when: fa(x.date) + ' · ' + fa(x.time), name: x.name || 'شماره ناشناس', phone: fa(x.caller || x.mobile || '—'),
+        stars: '★'.repeat(x.score) + '☆'.repeat(5 - x.score), starCol: x.score >= 4 ? '#0E7C7B' : x.score === 3 ? '#d48806' : '#d92d20',
+        hasText: !!x.text, text: x.text, hasAi: !!x.ai, sum: x.ai ? x.ai.summary : '', action: x.ai ? x.ai.action : '', hasAction: !!(x.ai && x.ai.action && !/نیاز به اقدام ندارد/.test(x.ai.action)),
+        topics: x.ai ? x.ai.topics.map(t => ({ t })) : [], hasSent: !!sn, sentText: sn ? sn[0] : '', sentBg: sn ? sn[1] : '', sentFg: sn ? sn[2] : '',
+        needsCall: !!(x.ai && x.ai.needsCall), hasState: !!st, stateText: st, stateFg: x.state === 'failed' ? '#b42318' : '#7A889C',
+        canRetry: x.hasRec && x.state !== 'queued' && x.state !== 'empty' && CAN('bsurvey', 'edit'), retryText: busy ? 'در حال تحلیل…' : x.state === 'done' ? 'تحلیل دوباره' : 'تحلیل با هوش مصنوعی', retry: () => !busy && this.reanalyzeSurvey(x.id),
+        hasRec: x.hasRec, playing, notPlaying: !playing, play: () => this.playSound({ id: sid, url: api.url('/booking-calls/' + x.id + '/survey') }),
+        hasSlot: !!x.slot, slot: fa(x.slot), code: fa(x.code || ''), open: () => this.openBooking(x.id),
+        call: () => this.startCall({ name: x.name || x.caller, phone: x.caller || x.mobile, phoneRaw: x.caller || x.mobile, vmId: null }), canCall: !!(x.caller || x.mobile),
+      };
+    };
+    const groups = [
+      ...d.cats.map(c => ({ c, list: items.filter(x => x.ai && x.ai.category === c.id) })),
+      { c: { id: '_wait', name: 'در انتظار تحلیل / بدون متن' }, list: items.filter(x => x.hasRec && !x.ai) },
+      { c: { id: '_none', name: 'فقط امتیاز (بدون پیام صوتی)' }, list: items.filter(x => !x.hasRec) },
+    ].filter(g => g.list.length).sort((a, b) => b.list.length - a.list.length);
+    const avg = l => (l.length ? fa(Math.round(l.reduce((a, x) => a + x.score, 0) / l.length * 10) / 10) : '—');
+    const open = s.bsOpen || {};
+    const all = d.items, withAi = all.filter(x => x.ai);
+    return { bsv: {
+      loading: false, ready: true, ranges, rangeText: fa(d.from) + ' تا ' + fa(d.to),
+      kpis: [
+        { label: 'نظرسنجی', value: fa(all.length), color: '#16213A' }, { label: 'میانگین امتیاز', value: avg(all) + ' از ۵', color: '#d48806' },
+        { label: 'با پیام صوتی', value: fa(all.filter(x => x.hasRec).length), color: '#1D4E89' }, { label: 'متن استخراج‌شده', value: fa(all.filter(x => x.text).length), color: '#0A5C5B' },
+        { label: 'نظر منفی', value: fa(withAi.filter(x => x.ai.sentiment === 'negative').length), color: '#b42318' }, { label: 'نیاز به تماس', value: fa(withAi.filter(x => x.ai.needsCall).length), color: '#8a5a00' },
+      ],
+      scores: [['all', 'همه امتیازها'], ['low', '★ ۱ و ۲'], ['mid', '★ ۳'], ['high', '★ ۴ و ۵']].map(([k, label]) => ({ label, ...pill(f.score === k), pick: () => setF({ score: k }) })),
+      sents: [['all', 'همه'], ['negative', 'منفی'], ['neutral', 'خنثی'], ['positive', 'مثبت']].map(([k, label]) => ({ label, ...pill(f.sent === k), pick: () => setF({ sent: k }) })),
+      q: f.q, setQ: e => setF({ q: e.target.value }),
+      empty: !items.length,
+      groups: groups.map(g => {
+        const neg = g.list.filter(x => x.ai && x.ai.sentiment === 'negative').length, pos = g.list.filter(x => x.ai && x.ai.sentiment === 'positive').length, n = g.list.length;
+        const isOpen = open[g.c.id] !== false;
+        return { name: g.c.name, n: fa(n), avg: avg(g.list), wPos: Math.round(pos / n * 100) + '%', wNeg: Math.round(neg / n * 100) + '%', isOpen, toggle: () => this.setState({ bsOpen: { ...open, [g.c.id]: !isOpen } }), arrow: isOpen ? '▾' : '▸', items: g.list.map(view) };
+      }),
+    } };
+  }
+
+  // ---- «نوبت‌دهی تلفنی»: Dr. Amiri's booking line (FastAGI, the old Issabel IVR's scenario and recordings)
+  /** @param {boolean} [force] when true, replace the form from the server (used after save). */
+  async loadBooking(force) {
+    try {
+      const d = await api('/booking');
+      this.setState(st => ({
+        bkgData: d,
+        // Keep in-progress edits on the vbook page unless caller forces a server refresh.
+        bkgForm: !force && st.bkgForm && st.page === 'vbook' && st.bkgLoaded ? st.bkgForm : { ...d.settings, pass: '' },
+        bkgLoaded: true,
+      }));
+    } catch (e) { this.toast('بارگذاری تنظیمات نوبت‌دهی ناموفق بود: ' + e.message); }
+  }
+
+
+  bookingVals(s) {
+    const d = s.bkgData, st = d ? d.status : null;
+    const f = s.bkgForm || { enabled: false, code: '*643', trackCode: '*644', baseUrl: '', user: '', pass: '', apiTimeout: 12, doctorId: '4', placeId: '1', kind: '1', askTreated: false, askNationalCode: true, allowCancel: true, survey: true, surveyMaxSec: 30, digitTimeout: 6, retries: 3, backDest: '', fallback: '', reminders: false, remindRetries: 2, remindRetryMin: 60, remindRing: 60, sections: [], offices: [], physicians: [], doctors: [], bookingIvrs: [], rootIvrId: '' };
+    // Functional updates — a stale `f` closure was wiping doctors/sections on rapid edits then saving empty catalogs.
+    const setF = (o) => this.setState((prev) => {
+      const cur = prev.bkgForm || f;
+      const patch = typeof o === 'function' ? o(cur) : o;
+      return { bkgForm: { ...cur, ...patch } };
+    });
+    const NUM = ['apiTimeout', 'surveyMaxSec', 'digitTimeout', 'retries', 'remindRetries', 'remindRetryMin', 'remindRing'];
+    const fa = n => (+n || 0).toLocaleString('fa-IR');
+    const tg = on => ({ bg: on ? '#0E7C7B' : '#C9D3E3', j: on ? 'flex-end' : 'flex-start' });
+    const persist = async extra => {
+      // Always read the latest form from state (not the render-time `f` snapshot).
+      const body = { ...(this.state.bkgForm || f), ...(extra || {}) };
+      const r = await api('/booking', body, 'PUT');
+      this.setState(x => ({
+        bkgData: { ...(x.bkgData || { status: {}, recent: [] }), settings: r },
+        bkgForm: { ...(x.bkgForm || f), ...r, pass: '' },
+      }));
+      return r;
+    };
+    const KIND = { book: 'ثبت نوبت', mata: 'لینک ماتا', follow: 'پیگیری', remind: 'تماس یادآوری', cancelnotice: 'اطلاع لغو', none: '—' };
+    const RES = {
+      booked: ['نوبت ثبت شد', '#eaf4dc', '#3d6a0c'], link_sent: ['لینک ارسال شد', '#eaf4dc', '#3d6a0c'], found: ['نوبت اعلام شد', '#e5eff7', '#1D4E89'],
+      confirmed: ['تأیید شد', '#eaf4dc', '#3d6a0c'], cancelled: ['لغو شد', '#fbf1dc', '#8a5a00'], notified: ['اطلاع داده شد', '#e5eff7', '#1D4E89'],
+      duplicate: ['نوبت تکراری', '#fbf1dc', '#8a5a00'], not_booked: ['ثبت نشد', '#fdeceb', '#b42318'], not_found: ['نوبت پیدا نشد', '#fbf1dc', '#8a5a00'],
+      inactive: ['نوبت فعال نیست', '#fbf1dc', '#8a5a00'], no_slots: ['زمان خالی نبود', '#fbf1dc', '#8a5a00'], invalid: ['ورودی نامعتبر / بی‌پاسخ', '#EAEFF5', '#3A4A63'],
+      back: ['برگشت به منو', '#EAEFF5', '#3A4A63'], hangup: ['قطع توسط تماس‌گیرنده', '#EAEFF5', '#3A4A63'], error: ['خطای سامانه نوبت‌دهی', '#fdeceb', '#b42318'],
+    };
+    const t = s.bkgTest;
+    const dests = this.mkDests(s).filter(x => x.id !== 'book' && x.id !== 'booktrack' && x.id !== 'hang');
+    const host = typeof window !== 'undefined' ? window.location.origin : '';
+    return { bk2: {
+      f, onT: tg(f.enabled), onLabel: f.enabled ? 'فعال' : 'غیرفعال', tog: () => setF((cur) => ({ enabled: !cur.enabled })),
+      set: Object.fromEntries(Object.keys(f).map(k => [k, e => setF({ [k]: NUM.includes(k) ? (parseInt(e.target.value, 10) || 0) : e.target.value })])),
+      nationalT: tg(f.askNationalCode !== false), togNational: () => setF((cur) => ({ askNationalCode: cur.askNationalCode === false })),
+      cancelT: tg(f.allowCancel !== false), togCancel: () => setF((cur) => ({ allowCancel: cur.allowCancel === false })),
+      surveyT: tg(f.survey !== false), togSurvey: () => setF((cur) => ({ survey: cur.survey === false })),
+      remindT: tg(!!f.reminders), togRemind: () => setF((cur) => ({ reminders: !cur.reminders })), remindOn: !!f.reminders,
+      passPh: d && d.settings.hasPass ? 'ذخیره‌شده (برای تغییر، رمز جدید را وارد کنید)' : 'رمز API',
+      backDests: [{ id: '', label: 'قطع تماس' }, ...dests], dests: [{ id: '', label: 'قطع تماس (بعد از «آرزوی سلامتی»)' }, ...dests],
+      remindUrl: host + ((d && d.remindUrl) || '/api/booking/remind'),
+      token: (d && d.settings.remindToken) || '— (با روشن کردن و ذخیره ساخته می‌شود)',
+      newToken: async () => { try { await persist({ newToken: true }); this.toast('توکن جدید ساخته شد؛ آن را در سامانه نوبت‌دهی هم عوض کنید'); } catch (e) { this.toast('ساخت توکن ناموفق بود: ' + e.message); } },
+      kpis: [
+        { label: 'سرویس', value: st ? (st.listening ? (st.sounds ? 'در حال اجرا' : 'صداها نصب نشده') : 'متوقف') : '…', color: st && st.listening && st.sounds ? '#0A5C5B' : '#b42318' },
+        { label: 'نوبت ثبت‌شده (۳۰ روز)', value: st ? fa(st.booked30) : '…', color: '#16213A' },
+        { label: 'پیگیری (۳۰ روز)', value: st ? fa(st.follow30) : '…', color: '#16213A' },
+        { label: 'لغو (۳۰ روز)', value: st ? fa(st.cancelled30) : '…', color: '#16213A' },
+        { label: 'تماس یادآوری (۳۰ روز)', value: st ? fa(st.reminders30) : '…', color: '#16213A' },
+        { label: 'خطای سامانه (۳۰ روز)', value: st ? fa(st.errors30) : '…', color: st && st.errors30 ? '#b42318' : '#16213A' },
+      ],
+      warn: !!(d && d.settings.enabled && st && !(st.listening && st.sounds)),
+      save: async () => {
+        try { const r = await persist(); this.toast(r.enabled ? 'ذخیره شد؛ نوبت‌دهی فعال است (کد تست ' + (r.code || '—') + '، پیگیری ' + (r.trackCode || '—') + ')' : 'ذخیره شد (نوبت‌دهی خاموش است)'); setTimeout(() => this.loadBooking(true), 1500); }
+        catch (e) { this.toast('ذخیره ناموفق بود: ' + e.message); }
+      },
+      testBusy: !!s.bkgBusy, testLabel: s.bkgBusy ? 'در حال استعلام…' : 'ذخیره و تست اتصال',
+      test: async () => {
+        this.setState({ bkgBusy: true, bkgTest: null });
+        try { await persist(); const r = await api('/booking/test', {}); this.setState({ bkgTest: r, bkgBusy: false }); }
+        catch (e) { this.setState({ bkgTest: { ok: false, error: e.message }, bkgBusy: false }); }
+      },
+      hasTest: !!t, testOk: !!(t && t.ok), testBad: !!(t && !t.ok),
+      testText: t ? (t.ok ? (t.count ? 'اتصال برقرار است · پزشک ' + fa(t.doctor) + ' · ' + fa(t.count) + ' زمان خالی در ' + fa(t.days) + ' روز · اولین‌ها: ' + t.times.join('، ') : 'اتصال برقرار است ولی زمان خالی نیست') + ' (' + fa(t.ms) + ' میلی‌ثانیه)' + (t.using ? ' · d=' + t.using.doctorId + ' o=' + t.using.placeId + ' s=' + t.using.kind : '') : t.error) : '',
+      goIvr: () => this.setState({ page: 'vivr' }),
+      goReadyTriples: () => {
+        this.setState({ page: 'vbook', bkgFocusTab: 'ready', bkgFocusNonce: Date.now() }, () => {
+          setTimeout(() => {
+            const el = typeof document !== 'undefined' && (document.getElementById('bkg-ready-triples') || document.getElementById('bkg-booking-graph'));
+            if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 80);
+        });
+      },
+      hasRecent: !!(d && d.recent.length), noRecent: !(d && d.recent.length),
+      recent: (d ? d.recent : []).map(r => {
+        const x = RES[r.result] || [r.result, '#EAEFF5', '#3A4A63'];
+        return { ...r, when: r.date + ' · ' + r.time, who: r.caller || r.mobile || '—', kindText: KIND[r.kind] || r.kind,
+          resText: x[0], resBg: x[1], resFg: x[2], detail: [r.slot, r.code ? 'کد ' + r.code : '', r.survey ? 'نظرسنجی ' + fa(r.survey) + ' از ۵' : ''].filter(Boolean).join(' · ') || (r.error || '—') };
+      }),
+      graphEl: (
+        <BookingDoctorGraph
+          value={{ sections: f.sections || [], offices: f.offices || [], physicians: f.physicians || [], doctors: f.doctors || [], bookingIvrs: f.bookingIvrs || [], rootIvrId: f.rootIvrId || '' }}
+          onChange={g => setF(g)}
+          focusTab={s.bkgFocusTab || 'ready'}
+          focusNonce={s.bkgFocusNonce || 0}
+          onTabChange={t => this.setState({ bkgFocusTab: t })}
+          onApplyDefaults={(row) => {
+            if (!row?.ready) return;
+            setF({ doctorId: row.apiDoctorId, placeId: row.apiPlaceId, kind: row.apiKind });
+            this.toast('شناسه‌های پیش‌فرض اتصال: پزشک ' + row.apiDoctorId + ' · مطب ' + row.apiPlaceId + ' · بخش ' + row.apiKind);
+            const box = typeof document !== 'undefined' && document.getElementById('bkg-software-link');
+            if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          onTest={async ({ scope, id }) => {
+            await persist();
+            const body =
+              scope === 'doctor' ? { doctorLocalId: id }
+                : scope === 'section' ? { sectionLocalId: id }
+                  : scope === 'office' ? { officeLocalId: id }
+                    : {};
+            const r = await api('/booking/test', body, 'POST');
+            this.setState({ bkgTest: r });
+            this.toast(r.ok
+              ? ('تست OK' + (r.name ? ' · ' + r.name : '') + (r.using ? ' · d=' + r.using.doctorId + ' o=' + r.using.placeId + ' s=' + r.using.kind : ''))
+              : ('تست ناموفق: ' + (r.error || '')));
+            return r;
+          }}
+        />
+      ),
+    } };
+  }
+
+  // ---- «تماس‌های نوبت‌دهی»: every call on the booking line, its path step by step, daily numbers, follow-up
+  bookMeta() {
+    const RES = {
+      booked: ['نوبت گرفت', '#E3F2F1', '#0A5C5B'], link_sent: ['لینک ماتا ارسال شد', '#E2ECFA', '#1D4E89'], found: ['نوبت اعلام شد', '#E2ECFA', '#1D4E89'],
+      confirmed: ['نوبت را تأیید کرد', '#E3F2F1', '#0A5C5B'], cancelled: ['نوبت لغو شد', '#fbf1dc', '#8a5a00'], notified: ['اطلاع داده شد', '#E2ECFA', '#1D4E89'],
+      duplicate: ['نوبت تکراری', '#fbf1dc', '#8a5a00'], not_booked: ['نوبت ثبت نشد', '#fdeceb', '#b42318'], not_found: ['نوبت پیدا نشد', '#fbf1dc', '#8a5a00'],
+      inactive: ['نوبت فعال نیست', '#fbf1dc', '#8a5a00'], no_slots: ['زمان خالی نبود', '#fbf1dc', '#8a5a00'], invalid: ['نیمه‌کاره رها کرد', '#EEF1F5', '#3A4A63'],
+      back: ['برگشت به منو', '#EEF1F5', '#3A4A63'], hangup: ['وسط کار قطع کرد', '#EEF1F5', '#3A4A63'], error: ['خطای سامانه نوبت‌دهی', '#fdeceb', '#b42318'],
+    };
+    const KIND = { book: 'ثبت نوبت', mata: 'بیمار قبلی · لینک ماتا', follow: 'پیگیری با کد', remind: 'تماس یادآوری', cancelnotice: 'اطلاع لغو', none: 'نوبت‌دهی' };
+    const FOL = { todo: ['پیگیری نشده', '#fdeceb', '#b42318'], called: ['تماس گرفته شد', '#fbf1dc', '#8a5a00'], done: ['پیگیری تمام شد', '#E3F2F1', '#0A5C5B'] };
+    // how far a booking call got (the progress strip of each row)
+    const MILE = [['treated', 'سؤال اول'], ['apiTimes', 'زمان خالی'], ['chooseTime', 'انتخاب زمان'], ['codeMeli', 'کد ملی'], ['mobileConfirm', 'موبایل'], ['apiStore', 'ثبت نوبت'], ['surveyScore', 'نظرسنجی']];
+    const fa = n => String(n ?? '').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
+    return { RES, KIND, FOL, MILE, fa };
+  }
+
+  async loadBookingCalls() {
+    const range = this.state.bcRange || 'today';
+    let from, to;
+    if (range === 'custom') {
+      from = this.state.bcFrom; to = this.state.bcTo;
+      if (!from || !to) return;
+    } else {
+      if (range === 'yesterday') { from = jAdd(-1); to = jAdd(-1); }
+      else { const days = { today: 0, d7: 6, d30: 29, d90: 89 }[range] ?? 29; from = jAdd(-days); to = TODAY; }
+    }
+    try { const d = await api('/booking-calls?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)); this.setState({ bcData: d }); }
+    catch (e) { this.toast('بارگذاری تماس‌های نوبت‌دهی ناموفق بود: ' + e.message); }
+  }
+
+  async openBooking(id) {
+    this.setState({ bcOpen: id, bcDetail: null, bcFol: null });
+    try { const d = await api('/booking-calls/' + id); this.setState(st => (st.bcOpen === id ? { bcDetail: d, bcFol: { follow: d.follow, note: d.followNote || '', busy: false } } : null)); }
+    catch (e) { this.toast(e.message); this.setState({ bcOpen: null }); }
+  }
+
+  async saveBookingFollow(id, follow, note, quiet) {
+    try {
+      const r = await api('/booking-calls/' + id + '/follow', { follow, note }, 'PUT');
+      this.setState(st => ({
+        bcDetail: st.bcDetail && st.bcDetail.id === id ? { ...st.bcDetail, ...r } : st.bcDetail, bcFol: st.bcOpen === id ? { follow: r.follow, note: r.followNote || '', busy: false } : st.bcFol,
+        bcData: st.bcData ? { ...st.bcData, items: st.bcData.items.map(x => (x.id === id ? { ...x, follow: r.follow, followNote: r.followNote || '' } : x)) } : st.bcData,
+      }));
+      if (!quiet) this.toast('پیگیری ثبت شد');
+    } catch (e) { this.toast('ثبت پیگیری ناموفق بود: ' + e.message); this.setState(st => ({ bcFol: st.bcFol ? { ...st.bcFol, busy: false } : null })); }
+  }
+
+  /** The booking line's mark on a call row (call lists and the patient file). */
+  bookBadge(c) {
+    const b = c.book;
+    if (!b) return { hasBook: false };
+    const { RES, KIND } = this.bookMeta();
+    const r = RES[b.result] || [b.result, '#EEF1F5', '#3A4A63'];
+    const ok = b.result === 'booked' || b.result === 'link_sent' || b.result === 'found' || b.result === 'confirmed';
+    return { hasBook: true, noRef: false, bookText: (b.kind === 'follow' ? 'پیگیری: ' : 'نوبت‌دهی: ') + r[0], bookBg: ok ? '#E3F2F1' : r[1], bookFg: ok ? '#0A5C5B' : r[2], bookBd: ok ? '#9FCFCC' : '#E3E8EF',
+      bookTip: [KIND[b.kind], b.code ? 'کد پیگیری ' + b.code : '', b.slot].filter(Boolean).join(' · '), onBookOpen: () => this.openBooking(b.id) };
+  }
+
+  bookingCallsVals(s) {
+    const { RES, KIND, FOL, MILE, fa } = this.bookMeta();
+    const d = s.bcData;
+    const f = { tab: 'all', q: '', more: 0, stop: '', ...(s.bcF || {}) };
+    const setF = o => this.setState({ bcF: { ...f, more: 0, ...o } });
+    const range = s.bcRange || 'today';
+    const STOPS = this.bookStages().filter(([k]) => k !== 'enter' && k !== 'survey');
+    const pill = on => ({ bg: on ? '#0B2545' : '#fff', fg: on ? '#fff' : '#3A4A63', bd: on ? '#0B2545' : '#E3E8EF' });
+    const nb = r => r.kind === 'book' && !['booked', 'duplicate'].includes(r.result);
+    const TABS = [
+      ['all', 'همه', () => true], ['booked', 'نوبت گرفتند', r => r.result === 'booked'], ['todo', 'نوبت نگرفتند · پیگیری', r => nb(r) && r.follow !== 'done'],
+      ['follow', 'پیگیری و لغو با کد', r => r.kind === 'follow'], ['survey', 'نظرسنجی', r => !!r.survey], ['remind', 'یادآوری', r => r.kind === 'remind' || r.kind === 'cancelnotice'],
+      ['error', 'خطا', r => r.result === 'error'],
+    ];
+    const tab = TABS.find(x => x[0] === f.tab) || TABS[0];
+    const q = f.q.trim().replace(/\s/g, '');
+    const all = d ? d.items : [];
+    const items = all.filter(r => tab[2](r) && (!f.stop || r.stop === f.stop) && (!q || (r.caller || '').includes(q) || (r.mobile || '').includes(q) || (r.code || '').includes(q) || (r.name || '').includes(f.q.trim())));
+    const shown = items.slice(0, 80 + f.more * 80);
+    const tot = d ? d.total : null;
+    const pct = (a, b) => (b ? fa(Math.round(a / b * 100)) + '٪' : '—');
+    const wd = date => { try { return new Intl.DateTimeFormat('fa-IR', { weekday: 'long' }).format(jToDate(date)); } catch { return ''; } };
+    const maxCalls = d ? Math.max(1, ...d.days.map(x => x.calls)) : 1;
+    return { bc: {
+      loading: !d, ready: !!d,
+      ranges: [['today', 'امروز'], ['yesterday', 'دیروز'], ['d7', '۷ روز'], ['d30', '۳۰ روز'], ['d90', '۹۰ روز'], ['custom', 'بازه دلخواه']].map(([k, label]) => ({ label, ...pill(range === k), pick: () => this.setState({ bcRange: k, bcData: null }) })),
+      isCustom: range === 'custom', bcFrom: s.bcFrom || TODAY, bcTo: s.bcTo || TODAY,
+      setFrom: v => this.setState({ bcFrom: v, bcData: null }),
+      setTo: v => this.setState({ bcTo: v, bcData: null }),
+      rangeText: d ? fa(d.from) + ' تا ' + fa(d.to) : '',
+      kpis: tot ? [
+        { label: 'تماس با نوبت‌دهی', value: fa(tot.calls), sub: fa(tot.callers) + ' شماره یکتا', color: '#16213A' },
+        { label: 'نوبت گرفتند', value: fa(tot.booked), sub: 'نرخ تبدیل ' + pct(tot.booked, tot.booked + tot.notBooked), color: '#0A5C5B' },
+        { label: 'نوبت نگرفتند', value: fa(tot.notBooked), sub: fa(tot.todo) + ' در انتظار پیگیری', color: '#b42318' },
+        { label: 'لینک ماتا (بیمار قبلی)', value: fa(tot.mata), color: '#1D4E89' },
+        { label: 'پیگیری با کد / لغو', value: fa(tot.follow) + ' / ' + fa(tot.cancelled), color: '#6a4b9c' },
+        { label: 'نظرسنجی', value: tot.surveyAvg == null ? '—' : fa(tot.surveyAvg) + ' از ۵', sub: fa(tot.surveys) + ' پاسخ', color: '#8a5a00' },
+        { label: 'یادآوری / تأیید', value: fa(tot.reminders) + ' / ' + fa(tot.confirmed), color: '#3A4A63' },
+        { label: 'خطای سامانه', value: fa(tot.errors), color: tot.errors ? '#b42318' : '#16213A' },
+      ] : [],
+      hasDays: !!(d && d.days.length), noDays: !!d && !d.days.length,
+      days: d ? d.days.map(x => ({
+        date: fa(x.date), wd: wd(x.date), calls: fa(x.calls), callers: fa(x.callers), booked: fa(x.booked), notBooked: fa(x.notBooked), conv: pct(x.booked, x.booked + x.notBooked),
+        mata: fa(x.mata), follow: fa(x.follow), cancelled: fa(x.cancelled), survey: x.surveyAvg == null ? '—' : fa(x.surveyAvg), errors: fa(x.errors), errFg: x.errors ? '#b42318' : '#7A889C',
+        wAll: Math.round(x.calls / maxCalls * 100) + '%', wBooked: x.calls ? Math.round(x.booked / maxCalls * 100) + '%' : '0%',
+        pick: () => setF({ q: '', tab: 'all' }),
+      })) : [],
+      tabs: TABS.map(([k, label, fn]) => ({ label: label + ' ' + fa(all.filter(fn).length), ...pill(f.tab === k), pick: () => setF({ tab: k }) })),
+      q: f.q, setQ: e => setF({ q: e.target.value, tab: f.tab, stop: f.stop }),
+      stops: [['', 'همه مراحل'], ...STOPS].map(([k, label]) => ({ label: k ? 'ماند در «' + label + '» ' + fa(all.filter(r => tab[2](r) && r.stop === k).length) : label, ...pill(f.stop === k), pick: () => setF({ stop: k, tab: f.tab, q: f.q }) })),
+      empty: !!d && !items.length,
+      items: shown.map(r => {
+        const x = RES[r.result] || [r.result, '#EEF1F5', '#3A4A63'];
+        const fo = r.follow ? FOL[r.follow] : null;
+        const reached = MILE.filter(([k]) => r.steps.includes(k)).length;
+        return {
+          id: r.id, when: fa(r.date) + ' · ' + fa(r.time), name: r.name || 'شماره ناشناس', phone: fa(r.caller || r.mobile || '—'), kind: KIND[r.kind] || r.kind,
+          resText: x[0], resBg: x[1], resFg: x[2], hasSlot: !!r.slot, slot: fa(r.slot), hasCode: !!r.code, code: fa(r.code),
+          hasSurvey: !!r.survey, stars: '★'.repeat(r.survey || 0) + '☆'.repeat(5 - (r.survey || 0)), hasRec: r.hasSurveyRec,
+          isBook: r.kind === 'book', steps: MILE.map(([k, label], i) => ({ label, bg: i < reached ? (r.result === 'booked' ? '#0E7C7B' : '#2a78d6') : '#E3E8EF' })),
+          reachText: r.stop ? 'ماند در «' + (Object.fromEntries(STOPS)[r.stop] || r.stop) + '»' : r.kind === 'book' ? 'تا پایان' : '',
+          hasFollow: !!fo, folText: fo ? fo[0] : '', folBg: fo ? fo[1] : '', folFg: fo ? fo[2] : '',
+          stripe: r.result === 'booked' ? '#0E7C7B' : r.result === 'error' ? '#d92d20' : nb(r) ? '#F2B134' : '#C3CBD6',
+          bd: s.bcOpen === r.id ? '#0B2545' : '#E3E8EF', open: () => this.openBooking(r.id),
+          canCall: !!(r.caller || r.mobile) && nb(r), call: () => this.startCall({ name: r.name || r.caller, phone: r.caller || r.mobile, phoneRaw: r.caller || r.mobile, vmId: null }),
+        };
+      }),
+      hasMore: shown.length < items.length, moreText: 'نمایش بیشتر (' + fa(items.length - shown.length) + ' مورد دیگر)', more: () => this.setState({ bcF: { ...f, more: f.more + 1 } }),
+      reload: () => this.loadBookingCalls(),
+      excel: !d ? null : () => {
+        const RES2 = this.bookMeta().RES, KIND2 = this.bookMeta().KIND, FOL2 = this.bookMeta().FOL;
+        const header = ['تاریخ','ساعت','نام','شماره','نوع','نتیجه','نوبت','کد پیگیری','پیگیری','نظرسنجی','مرحله توقف'];
+        const rows = all.map(r => {
+          const res = RES2[r.result] ? RES2[r.result][0] : r.result;
+          const fol = r.follow ? (FOL2[r.follow] ? FOL2[r.follow][0] : r.follow) : '';
+          return [r.date, r.time, r.name || '', r.caller || r.mobile || '', KIND2[r.kind] || r.kind, res, r.slot || '', r.code || '', fol, r.survey ? String(r.survey) : '', r.stop || ''];
+        });
+        const csv = [header, ...rows].map(row => row.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
+        const bom = '﻿';
+        const blob = new Blob([bom + csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'booking-calls.csv'; a.click(); URL.revokeObjectURL(url);
+      },
+    } };
+  }
+
+  async loadBookingUnreached() {
+    const range = this.state.ubkRange || 'd7';
+    let from, to;
+    if (range === 'custom') { from = this.state.ubkFrom; to = this.state.ubkTo; if (!from || !to) return; }
+    else if (range === 'yesterday') { from = jAdd(-1); to = jAdd(-1); }
+    else if (range === 'prevMonth') { const pme = jAdd(-1, jToDate(MONTH_START)); from = pme.slice(0, 8) + '01'; to = pme; }
+    else if (range === 'thisMonth') { from = MONTH_START; to = TODAY; }
+    else { const days = { today: 0, d7: 6, d30: 29, d90: 89 }[range] ?? 6; from = jAdd(-days); to = TODAY; }
+    try { const d = await api('/booking-calls?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)); this.setState({ ubkData: d }); }
+    catch (e) { this.toast('بارگذاری نوبت‌دهی پیگیری‌نشده ناموفق بود: ' + e.message); }
+  }
+
+  bookingUnreachedVals(s) {
+    const { FOL, MILE, fa } = this.bookMeta();
+    const d = s.ubkData;
+    const range = s.ubkRange || 'd7';
+    const STOPS = this.bookStages().filter(([k]) => k !== 'enter' && k !== 'survey');
+    const stopLabel = Object.fromEntries(STOPS);
+    const nb = r => r.kind === 'book' && !['booked', 'duplicate', 'link_sent'].includes(r.result);
+    const pill = on => ({ bg: on ? '#0B2545' : '#fff', fg: on ? '#fff' : '#3A4A63', bd: on ? '#0B2545' : '#E3E8EF' });
+    const todoItems = d ? d.items.filter(r => nb(r) && r.follow !== 'done') : [];
+    const byPhone = {};
+    for (const r of todoItems) { const p = r.caller || r.mobile || ''; if (!p) continue; (byPhone[p] = byPhone[p] || []).push(r); }
+    const groups = Object.entries(byPhone).map(([p, items]) => {
+      items.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+      const last = items[0]; const fo = last.follow ? FOL[last.follow] : null;
+      const attempts = items.map(r => {
+        const reached = MILE.filter(([k]) => r.steps && r.steps.includes(k)).length;
+        const stageText = r.stop ? ('ماند در «' + (stopLabel[r.stop] || r.stop) + '»') : 'تا پایان رفت';
+        return { id: r.id, date: fa(r.date), time: fa(r.time), stageText, reached, total: MILE.length, steps: MILE.map(([k, label], i) => ({ label, done: i < reached })) };
+      });
+      return {
+        p, items, last, fo, attempts,
+        name: last.name || 'شماره ناشناس', phone: fa(last.caller || last.mobile || p),
+        ini: (last.name || p).slice(0, 1),
+        folText: fo ? fo[0] : 'پیگیری نشده', folBg: fo ? fo[1] : '#fdeceb', folFg: fo ? fo[2] : '#b42318',
+        expanded: !!s.ubkExp?.[p], toggle: () => this.setState(st => ({ ubkExp: { ...(st.ubkExp || {}), [p]: !st.ubkExp?.[p] } })),
+        call: () => this.startCall({ name: last.name || p, phone: last.caller || last.mobile || p, phoneRaw: p, vmId: null }),
+        markCalled: () => this.saveBookingFollow(last.id, 'called', '', true).then(() => this.loadBookingUnreached()),
+        markDone: () => this.saveBookingFollow(last.id, 'done', '', true).then(() => this.loadBookingUnreached()),
+      };
+    }).sort((a, b) => b.items.length - a.items.length);
+    const totalBooked = d ? d.items.filter(r => r.kind === 'book' && r.result === 'booked').length : 0;
+    const totalNotBooked = d ? d.items.filter(r => nb(r)).length : 0;
+    const totalFollowed = d ? d.items.filter(r => nb(r) && r.follow === 'done').length : 0;
+    return {
+      loading: !d, ready: !!d, count: groups.length, has: groups.length > 0, empty: !!d && !groups.length, groups,
+      totalBooked, totalNotBooked, totalFollowed,
+      pct: totalNotBooked ? Math.round(totalFollowed / totalNotBooked * 100) : 0,
+      ranges: [['today', 'امروز'], ['yesterday', 'دیروز'], ['d7', '۷ روز اخیر'], ['thisMonth', 'این ماه'], ['prevMonth', 'ماه قبل'], ['d30', '۳۰ روز'], ['custom', 'بازه']].map(([k, label]) => ({ label, ...pill(range === k), pick: () => this.setState({ ubkRange: k, ubkData: null, ...(k === 'custom' ? { ubkFrom: s.ubkFrom || TODAY, ubkTo: s.ubkTo || TODAY } : {}) }) })),
+      isCustom: range === 'custom', ubkFrom: s.ubkFrom || TODAY, ubkTo: s.ubkTo || TODAY,
+      setFrom: v => this.setState({ ubkFrom: v, ubkData: null }),
+      setTo: v => this.setState({ ubkTo: v, ubkData: null }),
+      section: s.urSection, toggleSection: () => this.setState({ urSection: s.urSection === 'booking' ? null : 'booking' }),
+      export: () => {
+        if (!todoItems.length) { this.toast('موردی برای خروجی وجود ندارد'); return; }
+        const rows = groups.map(g => ({ شماره: g.phone, نام: g.name, 'تعداد تلاش': g.attempts.length, وضعیت: g.folText }));
+        const csv = [Object.keys(rows[0]).join(','), ...rows.map(r => Object.values(r).map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','))].join('\n');
+        const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,﻿' + encodeURIComponent(csv); a.download = 'پیگیری-نشده-نوبت‌دهی.csv'; document.body.appendChild(a); a.click(); a.remove();
+      },
+    };
+  }
+
+  bookingDetailVals(s) {
+    const id = s.bcOpen;
+    if (!id) return { bcd: { show: false } };
+    const close = () => this.setState({ bcOpen: null, bcDetail: null, bcFol: null });
+    const d = s.bcDetail;
+    if (!d) return { bcd: { show: true, loading: true, ready: false, close } };
+    const { RES, KIND, FOL, fa } = this.bookMeta();
+    const when = ts => { const x = new Date(+ts * 1000); if (isNaN(x)) return ''; let w = ''; try { w = new Intl.DateTimeFormat('fa-IR', { weekday: 'long' }).format(x) + ' '; } catch {} return w + fa(jStr(x)) + ' ساعت ' + fa(jpad(x.getHours()) + ':' + jpad(x.getMinutes())); };
+    const mmss = t => { t = Math.max(0, Math.round((+t || 0) / 1000)); return fa(jpad(Math.floor(t / 60)) + ':' + jpad(t % 60)); };
+    const key = k => (k === undefined || k === null || k === '' ? 'پاسخی نداد' : k === '*' ? 'ستاره (برگشت)' : 'کلید ' + fa(k));
+    const I = { phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', q: 'M9 9a3 3 0 1 1 4 2.8c-.7.3-1 1-1 1.7V14M12 17.5v.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+      cal: 'M4 7h16v13H4zM4 7V5h16v2M8 3v4M16 3v4M8 12h3', id: 'M3 6h18v12H3zM7 10h4M7 14h6M15 10h2', mob: 'M8 2h8v20H8zM11 18h2', ok: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18',
+      cloud: 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z', star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z', mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+      code: 'M4 9h16M4 15h16M10 3L8 21M16 3l-2 18', end: 'M3 12h18M14 5l7 7-7 7', bell: 'M6 9a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4' };
+    const apiStep = (title, v) => {
+      const sv = String(v || '');
+      if (sv.startsWith('ok')) { const code = sv.replace(/^ok\s*/, ''); return { title, sub: code ? 'انجام شد · ' + fa(code) : 'انجام شد', col: '#0A5C5B', icon: I.cloud }; }
+      if (sv.startsWith('fail') || sv.startsWith('error')) return { title, sub: sv.replace(/^(fail|error):?\s*/, '').replace(/^#1:?\s*/, '') || 'ناموفق', col: '#b42318', icon: I.cloud };
+      return { title, sub: fa(sv.replace(' times · doctor ', ' زمان خالی · پزشک ').replace('no schedule', 'بدون برنامه').replace('not found', 'پیدا نشد').replace(/^found (\d+)/, 'پیدا شد · نوبت $1').replace('(inactive)', '(غیرفعال)')), col: '#1D4E89', icon: I.cloud };
+    };
+    const S = {
+      start: x => ({ title: { track: 'وارد منوی پیگیری نوبت شد', remind: 'تماس یادآوری برقرار شد', cancelnotice: 'تماس اطلاع لغو برقرار شد' }[x.v] || 'وارد منوی نوبت‌دهی شد', col: '#1D4E89', icon: I.phone }),
+      treated: x => ({ title: 'سؤال «قبلاً توسط دکتر درمان شده‌اید؟»', sub: x.k === '1' ? 'بله — بیمار قبلی' : x.k === '2' ? 'خیر — ویزیت اول' : key(x.k), col: '#6a4b9c', icon: I.q }),
+      mataMobile: x => ({ title: 'موبایل برای لینک ماتا', sub: fa(x.k) || 'وارد نکرد', col: '#3A4A63', icon: I.mob }),
+      mataOffer: x => ({ title: 'پیشنهاد لینک اپلیکیشن ماتا', sub: x.k === '1' ? 'قبول کرد' : key(x.k), col: '#6a4b9c', icon: I.q }),
+      apiMata: x => apiStep('ارسال پیامک لینک ماتا', x.v),
+      apiTimes: x => apiStep('استعلام زمان‌های خالی از سامانه', x.v),
+      chooseTime: x => ({ title: 'پیشنهاد زمان: ' + when(x.v), sub: { 1: 'تأیید کرد', 2: 'زمان بعدی را خواست', 3: 'روز بعد را خواست', '*': 'برگشت به منو' }[x.k] || key(x.k), col: x.k === '1' ? '#0A5C5B' : '#3A4A63', icon: I.cal }),
+      codeMeli: x => ({ title: 'کد ملی', sub: x.k ? fa(x.k) : 'وارد نکرد', col: '#3A4A63', icon: I.id }),
+      enterMobile: x => ({ title: 'وارد کردن شماره موبایل', sub: x.k ? fa(x.k) : 'وارد نکرد', col: '#3A4A63', icon: I.mob }),
+      mobileConfirm: x => ({ title: 'تأیید شماره موبایل', sub: { 1: 'تأیید کرد', 2: 'شماره دیگری خواست', '*': 'برگشت به کد ملی' }[x.k] || key(x.k), col: '#3A4A63', icon: I.mob }),
+      mobile: x => ({ title: 'شماره موبایل نوبت', sub: fa(x.v), col: '#3A4A63', icon: I.mob }),
+      apiStore: x => apiStep('ثبت نوبت در سامانه ماتا', x.v),
+      survey: x => ({ title: 'نظرسنجی', sub: key(x.k), col: '#8a5a00', icon: I.star }),
+      surveyScore: x => ({ title: 'امتیاز نظرسنجی', sub: fa(x.v) + ' از ۵  ' + '★'.repeat(+x.v || 0), col: '#8a5a00', icon: I.star }),
+      surveyRec: () => ({ title: 'پیام صوتی نظرسنجی ضبط شد', col: '#8a5a00', icon: I.mic }),
+      trackingCode: x => ({ title: 'کد پیگیری', sub: x.k ? fa(x.k) : 'وارد نکرد', col: '#3A4A63', icon: I.code }),
+      apiTrack: x => apiStep('استعلام نوبت با کد', x.v),
+      askCancel: x => ({ title: 'لغو نوبت؟', sub: { 1: 'لغو را خواست', 2: 'نوبت را نگه داشت', '*': 'برگشت به منو' }[x.k] || key(x.k), col: '#8a5a00', icon: I.q }),
+      apiCancel: x => apiStep('لغو نوبت در سامانه', x.v),
+      remind: x => ({ title: 'پاسخ به یادآوری', sub: { 1: 'تأیید کرد', 5: 'لغو را خواست' }[x.k] || key(x.k), col: '#6a4b9c', icon: I.bell }),
+      apiApprove: x => apiStep('تأیید نوبت در سامانه', x.v),
+      end: x => { const r = RES[x.v] || [x.v, '#EEF1F5', '#3A4A63']; return { title: 'پایان: ' + r[0], col: r[2], icon: x.v === 'booked' || x.v === 'confirmed' ? I.ok : x.v === 'error' || x.v === 'not_booked' ? I.x : I.end, bg: r[1] }; },
+    };
+    const steps = (d.steps || []).map((x, i, a) => {
+      const v = (S[x.s] || (() => ({ title: x.s, sub: x.k || x.v || '', col: '#3A4A63', icon: I.end })))(x);
+      return { title: v.title, sub: v.sub || '', hasSub: !!v.sub, col: v.col, icon: v.icon, ring: v.col + '22', at: x.t === undefined ? '' : '+' + mmss(x.t), line: i < a.length - 1, isEnd: x.s === 'end', endBg: v.bg || '#fff' };
+    });
+    const r = RES[d.result] || [d.result, '#EEF1F5', '#3A4A63'];
+    const nbk = d.kind === 'book' && !['booked', 'duplicate'].includes(d.result);
+    const fol = s.bcFol || { follow: d.follow, note: d.followNote || '', busy: false };
+    const canEdit = CAN('bookings', 'edit');
+    const phone = d.caller || d.mobile || '';
+    const sid = 'bks-' + d.id, playing = s.sndPlay === sid;
+    return { bcd: {
+      show: true, loading: false, ready: true, close,
+      name: d.name || 'شماره ناشناس', phone: fa(phone || '—'), kind: KIND[d.kind] || d.kind, when: fa(d.date) + ' ساعت ' + fa(d.time) + ' · ' + mmss(d.secs * 1000) + ' در خط',
+      resText: r[0], resBg: r[1], resFg: r[2],
+      cards: [
+        ...(d.slot ? [{ label: d.kind === 'follow' ? 'زمان نوبت' : 'روز و ساعت نوبت', value: fa(d.slot), col: '#0A5C5B' }] : []),
+        ...(d.code ? [{ label: 'کد پیگیری', value: fa(d.code), col: '#1D4E89' }] : []),
+        ...(d.mobile ? [{ label: 'موبایل', value: fa(d.mobile), col: '#16213A' }] : []),
+        ...(d.nationalCode || d.natMasked ? [{ label: 'کد ملی', value: fa(d.nationalCode || d.natMasked), col: '#16213A' }] : []),
+        ...(d.offered ? [{ label: 'زمان‌های پیشنهادشده', value: fa(d.offered), col: '#16213A' }] : []),
+      ],
+      hasError: !!d.error, error: d.error || '',
+      hasSurvey: !!d.survey, surveyStars: '★'.repeat(d.survey || 0) + '☆'.repeat(5 - (d.survey || 0)), surveyText: fa(d.survey) + ' از ۵',
+      hasRec: !!d.hasSurveyRec, noRec: !!d.survey && !d.hasSurveyRec,
+      hasSurveyText: !!d.surveyText, surveyTextFa: d.surveyText, hasSurveyAi: !!d.surveyAi, surveyAiSum: d.surveyAi ? d.surveyAi.summary : '', surveyAiAct: d.surveyAi ? d.surveyAi.action : '',
+      surveyPending: !!d.hasSurveyRec && ['queued', 'none'].includes(d.surveyAiState), surveyFailed: d.surveyAiState === 'failed', playing, notPlaying: !playing, playLabel: playing ? 'توقف' : 'پخش پیام صوتی نظرسنجی',
+      play: () => this.playSound({ id: sid, url: api.url('/booking-calls/' + d.id + '/survey') }),
+      steps,
+      isFollow: nbk, folStates: Object.entries(FOL).map(([k, [label, bg, fg]]) => ({ label, bg: fol.follow === k ? fg : '#fff', fg: fol.follow === k ? '#fff' : fg, bd: fol.follow === k ? fg : '#E3E8EF', pick: () => canEdit && this.setState({ bcFol: { ...fol, follow: k } }) })),
+      folNote: fol.note, setNote: e => this.setState({ bcFol: { ...fol, note: e.target.value } }), canEdit, folBy: d.followBy ? 'آخرین ثبت: ' + d.followBy + (d.followAt ? ' · ' + fa(jStr(new Date(d.followAt))) : '') : '', hasFolBy: !!d.followBy,
+      saveFol: () => { this.setState({ bcFol: { ...fol, busy: true } }); this.saveBookingFollow(d.id, fol.follow, fol.note); }, saveText: fol.busy ? 'در حال ثبت…' : 'ثبت پیگیری',
+      canCall: !!phone, call: () => { this.startCall({ name: d.name || phone, phone, phoneRaw: phone, vmId: null }); if (nbk && canEdit && fol.follow === 'todo') this.saveBookingFollow(d.id, 'called', fol.note, true); },
+      openFile: () => { close(); this.openFileByPhone(phone); },
+      hasCall: !!d.call, callText: d.call ? 'تماس ' + fa(d.call.date) + ' ساعت ' + fa(d.call.time) + (d.call.queue ? ' · ' + d.call.queue : '') : '',
+      hasCallRec: !!(d.call && d.call.hasRec), playCall: () => this.play(d.call.id),
+      hasHistory: d.history.length > 0, history: d.history.map(h => { const x = RES[h.result] || [h.result, '#EEF1F5', '#3A4A63']; return { when: fa(h.date) + ' · ' + fa(h.time), kind: KIND[h.kind] || h.kind, resText: x[0], resBg: x[1], resFg: x[2], open: () => this.openBooking(h.id) }; }),
     } };
   }
 
@@ -1581,9 +2367,38 @@ class LiveApp extends React.Component {
   async loadAccount() {
     try {
       const d = await api('/tenants/me');
-      this.setState({ accountData: d });
+      let savedCid = '', savedCode = '', savedDid = '';
+      try {
+        savedCid = localStorage.getItem('cc.testInCid') || '';
+        savedCode = localStorage.getItem('cc.testInCode') || '';
+        savedDid = localStorage.getItem('cc.testInDid') || '';
+      } catch (e) { /* private mode */ }
+      const firstDid = (d.dids && d.dids[0] && d.dids[0].did) || '';
+      this.setState({
+        accountData: d,
+        testInCid: this.state.testInCid || savedCid,
+        testInDid: this.state.testInDid || savedDid || firstDid,
+        testInCode: this.state.testInCode || savedCode || '23',
+      });
       if (d && d.tenant) this.tenantInfo = { ...(this.tenantInfo || {}), ...d.tenant, dids: d.dids || [], storage: d.storage, features: d.features };
+      // Re-evaluate after DIDs load — empty shsms placeholders must not block onboarding.
+      this.maybeShowTrunkOnboarding(this.state.trunks);
     } catch (e) { this.toast('بارگذاری حساب ناموفق بود: ' + e.message); }
+  }
+
+  async loadStoragePackages() {
+    try {
+      const d = await api('/tenants/storage-packages');
+      const packages = (d.packages || []).map((p, i) => ({
+        id: p.id || ('pkg-' + (i + 1)),
+        title: p.title || '',
+        gb: String(p.gb ?? 1),
+        priceToman: String(p.priceToman ?? 0),
+        active: p.active !== false,
+        sort: String(p.sort ?? ((i + 1) * 10)),
+      }));
+      this.setState({ storagePkgsData: d, storagePkgsForm: packages.length ? packages : [{ id: 'pkg-1g', title: '۱ گیگابایت', gb: '1', priceToman: '100000', active: true, sort: '10' }] });
+    } catch (e) { this.toast('بارگذاری بسته‌های فضا ناموفق بود: ' + e.message); }
   }
 
   // ---- permanent delete of calls (list / report builder): three steps, the last two re-checked by the server
@@ -2280,10 +3095,22 @@ class LiveApp extends React.Component {
       dryT: tg(f.dryRun), togDry: () => put({ dryRun: !f.dryRun }), dryRun: f.dryRun,
       status: !f.enabled ? 'پیامک خاموش است؛ دکمه‌های پیامک در تماس‌ها نمایش داده نمی‌شوند.' : f.dryRun ? 'حالت آزمایشی: دکمه‌ها کار می‌کنند و ثبت می‌شوند ولی هیچ پیامکی واقعاً ارسال نمی‌شود.' : 'فعال: با زدن هر دکمه، پیامک واقعی از پنل SHSMS ارسال می‌شود.',
       statusBg: !f.enabled ? '#f2f3ef' : f.dryRun ? '#fcf3e0' : '#eef5e3', statusFg: !f.enabled ? '#55585c' : f.dryRun ? '#8a5a00' : '#3d6a0c',
-      tokenHint: d.hasToken ? 'توکن ذخیره شده (' + d.tokenHint + ')؛ برای تغییر، توکن جدید را وارد کنید' : 'توکن API حساب SHSMS', token: s.smsToken || '', setToken: e => this.setState({ smsToken: e.target.value }),
+      keyStatus: d.hasToken
+        ? ('کلید ذخیره شده (' + d.tokenHint + '). برای تعویض، کلید جدید را بنویسید و ذخیره کنید.')
+        : 'کلیدی ذخیره نشده — کلید API همین مستأجر را از پنل SHSMS وارد کنید.',
+      keyStatusBg: d.hasToken ? '#eef5e3' : '#fcf3e0', keyStatusFg: d.hasToken ? '#3d6a0c' : '#8a5a00',
+      tokenHint: d.hasToken ? 'کلید جدید (اختیاری)' : 'کلید API حساب SHSMS', token: s.smsToken || '', setToken: e => this.setState({ smsToken: e.target.value }),
       timeout: f.timeoutSec, setTimeout: e => put({ timeoutSec: Math.min(30, Math.max(5, parseInt(e.target.value, 10) || 15)) }),
       balance: s.smsBal == null ? '' : s.smsBal, hasBalance: s.smsBal != null, pkg: s.smsPkg || '', hasPkg: !!s.smsPkg, balBusy: !!s.smsBalBusy, balText: s.smsBalBusy ? 'در حال استعلام…' : 'استعلام اعتبار',
-      checkBalance: async () => { this.setState({ smsBalBusy: true }); try { const r = await api('/sms/budget'); this.setState({ smsBal: fa(r.balance) + ' تومان', smsPkg: [r.package, r.endAt ? 'تا ' + fa(r.endAt) : ''].filter(Boolean).join(' · ') + (r.packageOk ? '' : ' · بسته غیرفعال'), smsBalBusy: false }); } catch (e) { this.setState({ smsBalBusy: false }); this.toast(e.message); } },
+      checkBalance: async () => {
+        if (!d.hasToken && !(s.smsToken || '').trim()) { this.toast('ابتدا کلید SHSMS را وارد و ذخیره کنید'); return; }
+        this.setState({ smsBalBusy: true });
+        try {
+          if ((s.smsToken || '').trim() && dirty) { this.toast('ابتدا تنظیمات را ذخیره کنید، بعد استعلام بگیرید'); this.setState({ smsBalBusy: false }); return; }
+          const r = await api('/sms/budget');
+          this.setState({ smsBal: fa(r.balance) + ' تومان', smsPkg: [r.package, r.endAt ? 'تا ' + fa(r.endAt) : ''].filter(Boolean).join(' · ') + (r.packageOk ? '' : ' · بسته غیرفعال'), smsBalBusy: false });
+        } catch (e) { this.setState({ smsBalBusy: false }); this.toast(e.message); }
+      },
       vars: VARS, preview: bar,
       templates: f.templates.map((t, i) => ({
         n: fa(i + 1), title: t.title, template: t.template, on: t.on, onT: tg(t.on), tog: () => putT(i, { on: !t.on }),
@@ -2305,8 +3132,17 @@ class LiveApp extends React.Component {
       })),
       addTemplate: () => put({ templates: [...f.templates, { id: 't' + Date.now().toString(36), title: 'پیامک جدید', icon: 'chat', template: '', on: true, params: [{ kind: 'var', v: 'name' }] }] }), canAdd: f.templates.length < 20,
       save: async () => {
-        try { const r = await api('/sms/settings', { ...f, ...(s.smsToken ? { token: s.smsToken } : {}) }, 'PUT'); this.setState({ smsSet: r, smsEdit: JSON.parse(JSON.stringify({ enabled: r.enabled, dryRun: r.dryRun, timeoutSec: r.timeoutSec, templates: r.templates })), smsToken: '' }); this.loadSmsButtons(); this.toast('تنظیمات پیامک ذخیره شد'); }
-        catch (e) { this.toast(e.message); }
+        const token = (s.smsToken || '').trim();
+        if (f.enabled && !f.dryRun && !d.hasToken && !token) {
+          this.toast('برای ارسال واقعی، کلید SHSMS را وارد کنید یا حالت آزمایشی را روشن بگذارید');
+          return;
+        }
+        try {
+          const r = await api('/sms/settings', { ...f, ...(token ? { token } : {}) }, 'PUT');
+          this.setState({ smsSet: r, smsEdit: JSON.parse(JSON.stringify({ enabled: r.enabled, dryRun: r.dryRun, timeoutSec: r.timeoutSec, templates: r.templates })), smsToken: '' });
+          this.loadSmsButtons();
+          this.toast(token || d.hasToken ? 'تنظیمات پیامک ذخیره شد' : 'تنظیمات پیامک ذخیره شد (کلید هنوز وارد نشده)');
+        } catch (e) { this.toast(e.message); }
       },
       reset: () => this.loadSmsSettings(),
     } };
@@ -2919,16 +3755,69 @@ class LiveApp extends React.Component {
   }
 
   // ---- «هوش مصنوعی» settings page
+  shsmsClientDefaultBase() {
+    try {
+      const h = String(window.location.hostname || '');
+      if (!h || h === 'localhost' || /^127\./.test(h) || /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) {
+        return 'http://192.168.88.254:18432';
+      }
+    } catch (e) { /* ignore */ }
+    return 'https://shsms.ir';
+  }
+
   async loadAi() {
     try {
       const d = await api('/ai');
-      this.setState(st => ({ aiData: d, aiForm: st.aiForm && st.page === 'vai' && st.aiFormLoaded ? st.aiForm : { ...d.settings, sttKey: '', llmKey: '' }, aiFormLoaded: true }));
+      const defBase = (d.settings && d.settings.shsmsDefaultBaseUrl) || this.shsmsClientDefaultBase();
+      let formForModels = null;
+      this.setState(st => {
+        let form;
+        if (st.aiForm && st.page === 'vai' && st.aiFormLoaded) form = st.aiForm;
+        else {
+          form = { ...d.settings, sttKey: '', llmKey: '' };
+          if (form.sttProvider === 'shsms' && !(form.sttUrl || '').trim()) form.sttUrl = defBase;
+          if (form.llmProvider === 'shsms' && !(form.llmUrl || '').trim()) form.llmUrl = form.sttUrl || defBase;
+          if (form.llmProvider === 'shsms' && (!form.llmModel || form.llmModel === 'gpt-6-luna')) form.llmModel = 'GPT-6-Luna';
+        }
+        formForModels = form;
+        return { aiData: d, aiForm: form, aiFormLoaded: true, shsmsModels: st.shsmsModels || [], shsmsModelsBusy: false, shsmsModelsErr: '' };
+      });
+      if (formForModels && formForModels.enabled && (formForModels.sttProvider === 'shsms' || formForModels.llmProvider === 'shsms') && d.settings && d.settings.hasShsmsAccountKey) {
+        this.loadShsmsModels(formForModels.sttUrl || formForModels.llmUrl || defBase);
+      }
     } catch (e) { this.toast('بارگذاری تنظیمات هوش مصنوعی ناموفق بود: ' + e.message); }
+  }
+
+  async loadShsmsModels(base) {
+    const b = String(base || '').trim().replace(/\/+$/, '');
+    if (!b) return;
+    this.setState({ shsmsModelsBusy: true, shsmsModelsErr: '' });
+    try {
+      const q = '?base=' + encodeURIComponent(b);
+      const r = await api('/ai/shsms/models' + q);
+      const models = Array.isArray(r.models) ? r.models : [];
+      this.setState(st => {
+        const f = { ...(st.aiForm || {}) };
+        const names = new Set(models.map(m => m.name));
+        if (f.sttProvider === 'shsms' && f.sttModel && !names.has(f.sttModel) && models[0]) f.sttModel = models[0].name;
+        if (f.sttProvider === 'shsms' && !f.sttModel && models[0]) f.sttModel = (r.defaultModel && names.has(r.defaultModel)) ? r.defaultModel : models[0].name;
+        if (f.llmProvider === 'shsms' && f.llmModel && !names.has(f.llmModel) && models[0]) f.llmModel = models[0].name;
+        if (f.llmProvider === 'shsms' && !f.llmModel && models[0]) f.llmModel = (r.defaultModel && names.has(r.defaultModel)) ? r.defaultModel : models[0].name;
+        // Keep current value visible even if catalog temporarily omits it.
+        const extras = [];
+        if (f.sttProvider === 'shsms' && f.sttModel && !names.has(f.sttModel)) extras.push({ name: f.sttModel, title: '', label: f.sttModel });
+        if (f.llmProvider === 'shsms' && f.llmModel && !names.has(f.llmModel) && f.llmModel !== f.sttModel) extras.push({ name: f.llmModel, title: '', label: f.llmModel });
+        return { shsmsModels: extras.concat(models), shsmsModelsBusy: false, shsmsModelsErr: '', aiForm: f };
+      });
+    } catch (e) {
+      this.setState({ shsmsModelsBusy: false, shsmsModelsErr: e.message || 'بارگذاری مدل‌ها ناموفق بود' });
+    }
   }
 
   aiSettingsVals(s) {
     const d = s.aiData;
-    const f = s.aiForm || { enabled: false, sttProvider: 'openai', sttUrl: '', sttKey: '', sttModel: 'gpt-transcribe', sttLanguage: 'fa', llmProvider: 'openai', llmUrl: 'https://api.openai.com/v1', llmKey: '', llmModel: 'gpt-6-luna', analyzeVoicemail: true, analyzeCalls: false, minSeconds: 3 };
+    const defBase = (d && d.settings && d.settings.shsmsDefaultBaseUrl) || this.shsmsClientDefaultBase();
+    const f = s.aiForm || { enabled: false, sttProvider: 'shsms', sttUrl: defBase, sttKey: '', sttModel: 'GPT-6-Luna', sttLanguage: 'fa', sttPrompt: 'این فایل صوتی را به متن فارسی تبدیل کن', llmProvider: 'shsms', llmUrl: defBase, llmKey: '', llmModel: 'GPT-6-Luna', analyzeVoicemail: true, analyzeCalls: false, minSeconds: 3 };
     const setF = o => this.setState({ aiForm: { ...f, ...o } });
     const tg = on => ({ bg: on ? '#8DC63F' : '#d9dad6', j: on ? 'flex-end' : 'flex-start' });
     const st = d ? d.status : null;
@@ -2951,7 +3840,43 @@ class LiveApp extends React.Component {
       if (tr.sttError) result.push({ k: 'خطای تبدیل گفتار', v: tr.sttError, c: '#b42318' });
     }
     const persist = async () => { const r = await api('/ai', f, 'PUT'); this.setState(x => ({ aiData: { ...(x.aiData || {}), settings: r }, aiForm: { ...f, sttKey: '', llmKey: '' } })); return r; };
+    const isClaude = f.llmProvider === 'claude';
+    const isShsms = f.sttProvider === 'shsms';
+    const isLlmShsms = f.llmProvider === 'shsms';
+    const usesShsms = isShsms || isLlmShsms;
+    const hasSharedKey = !!(d && d.settings && d.settings.hasShsmsAccountKey);
+    const keyHint = (d && d.settings && (d.settings.sttKeyHint || d.settings.shsmsAccountKeyHint || d.settings.llmKeyHint)) || '';
+    const sttHelp = isShsms
+      ? 'آدرس پایه پیش‌فرض: شبکه دفتر ' + defBase + ' یا در سرور عمومی https://shsms.ir — قابل ویرایش است. از 127.0.0.1 استفاده نکنید مگر SHSMS روی همین میزبان باشد. مدل را از فهرست SHSMS انتخاب کنید؛ کلید فقط در تنظیمات پیامک است.'
+      : f.sttProvider === 'openai' ? 'پیشنهاد: gpt-transcribe (دقیق‌ترین مدل OpenAI برای فارسی). هر سرویسی که API تبدیل گفتار OpenAI را پشتیبانی کند قابل استفاده است؛ آدرس پایه معمولاً به /v1 ختم می‌شود.'
+      : f.sttProvider === 'custom' ? 'فایل با فیلد file و زبان با فیلد language ارسال می‌شود؛ پاسخ باید JSON شامل text (و در صورت امکان confidence) باشد.'
+      : 'بدون تبدیل گفتار، پیام‌ها تحلیل نمی‌شوند.';
+    const goSmsSettings = () => {
+      this.setState({ page: 'vsms', mOpen: false, voipOpen: false }, () => {
+        try { history.replaceState(null, '', '#vsms'); window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+      });
+    };
+    const requireSharedKey = (forLlm) => {
+      if (!f.enabled) return false;
+      const need = forLlm ? isLlmShsms : (isShsms || isLlmShsms);
+      if (!need || hasSharedKey) return false;
+      this.toast('ابتدا کلید SHSMS را در تنظیمات پیامک وارد کنید');
+      goSmsSettings();
+      return true;
+    };
+    const shsmsBaseForModels = () => (isShsms ? (f.sttUrl || '') : '') || (isLlmShsms ? (f.llmUrl || '') : '') || defBase;
+    const reloadShsmsModels = () => {
+      if (requireSharedKey(true)) return;
+      const base = shsmsBaseForModels();
+      if (!String(base || '').trim()) { this.toast('آدرس پایه SHSMS را وارد کنید'); return; }
+      this.loadShsmsModels(base);
+    };
     const runTest = async stt => {
+      if (requireSharedKey(false)) return;
+      if (isShsms && !(f.sttUrl || '').trim()) { this.toast('آدرس پایه SHSMS را وارد کنید'); return; }
+      if (isLlmShsms && !(f.llmUrl || '').trim()) { this.toast('آدرس پایه SHSMS برای تحلیل را وارد کنید'); return; }
+      if (isShsms && !(f.sttModel || '').trim()) { this.toast('مدل تبدیل گفتار SHSMS را انتخاب کنید'); return; }
+      if (isLlmShsms && !(f.llmModel || '').trim()) { this.toast('مدل تحلیل SHSMS را انتخاب کنید'); return; }
       this.setState({ aiBusy: stt ? 'در حال تبدیل گفتار و تحلیل…' : 'در حال تحلیل متن…', aiTest: null });
       try { await persist(); const r = await api('/ai/test', { text: s.aiSample || undefined, stt }); this.setState({ aiTest: r, aiBusy: '' }); }
       catch (e) { this.setState({ aiBusy: '', aiTest: { analysisError: e.message } }); }
@@ -2960,27 +3885,108 @@ class LiveApp extends React.Component {
       try { const r = await api('/ai/requeue', { days: 7, failed }); this.toast(r.queued + ' مورد به صف تحلیل اضافه شد'); setTimeout(() => this.loadAi(), 3000); }
       catch (e) { this.toast(e.message); }
     };
-    const isClaude = f.llmProvider === 'claude';
+    const modelOpts = (s.shsmsModels || []).slice();
     return { ai2: {
-      f, onT: tg(f.enabled), onLabel: f.enabled ? 'فعال' : 'غیرفعال', tog: () => setF({ enabled: !f.enabled }),
+      f, onT: tg(f.enabled), onLabel: f.enabled ? 'فعال' : 'غیرفعال',
+      tog: () => {
+        const on = !f.enabled;
+        setF({ enabled: on });
+        if (on && usesShsms && hasSharedKey) setTimeout(() => this.loadShsmsModels(shsmsBaseForModels()), 0);
+      },
+      showAiProviders: !!f.enabled, hideAiProviders: !f.enabled,
       vmT: tg(f.analyzeVoicemail), togVm: () => setF({ analyzeVoicemail: !f.analyzeVoicemail }), callT: tg(f.analyzeCalls), togCall: () => setF({ analyzeCalls: !f.analyzeCalls }),
-      set: Object.fromEntries(['sttProvider', 'sttUrl', 'sttKey', 'sttModel', 'sttLanguage', 'llmUrl', 'llmKey', 'llmModel', 'minSeconds'].map(k => [k, e => setF({ [k]: e.target.value })]).concat([['llmProvider', e => {
-        const v = e.target.value; setF({ llmProvider: v, llmModel: v === 'claude' && !/^claude-/.test(f.llmModel) ? 'claude-haiku-5-5' : v === 'openai' && /^claude-/.test(f.llmModel) ? 'gpt-6-luna' : f.llmModel, llmUrl: v === 'openai' && !f.llmUrl ? 'https://api.openai.com/v1' : v === 'claude' && /api\.openai\.com/.test(f.llmUrl) ? '' : f.llmUrl });
-      }]])),
-      sttUrlLabel: f.sttProvider === 'custom' ? 'آدرس کامل سرویس (فایل صوتی با POST ارسال می‌شود)' : 'آدرس پایه API',
+      set: Object.fromEntries(['sttUrl', 'sttKey', 'sttModel', 'sttLanguage', 'sttPrompt', 'llmUrl', 'llmKey', 'llmModel', 'minSeconds'].map(k => [k, e => {
+        const v = e.target.value;
+        const patch = { [k]: v };
+        setF(patch);
+        if ((k === 'sttUrl' || k === 'llmUrl') && usesShsms && String(v || '').trim()) {
+          clearTimeout(this._shsmsModelsTimer);
+          this._shsmsModelsTimer = setTimeout(() => this.loadShsmsModels(v), 600);
+        }
+      }]).concat([
+        ['sttProvider', e => {
+          const v = e.target.value;
+          const patch = { sttProvider: v };
+          if (v === 'shsms') {
+            if (!f.sttModel || /transcribe|whisper/i.test(f.sttModel)) patch.sttModel = 'GPT-6-Luna';
+            if (!f.sttPrompt) patch.sttPrompt = 'این فایل صوتی را به متن فارسی تبدیل کن';
+            if (!f.sttUrl || !f.sttUrl.trim() || /api\.openai\.com/i.test(f.sttUrl || '')) patch.sttUrl = defBase;
+            patch.sttKey = '';
+          } else if (v === 'openai') {
+            if (!f.sttUrl || !f.sttUrl.trim() || /192\.168\.|shsms\.ir/i.test(f.sttUrl || '')) patch.sttUrl = 'https://api.openai.com/v1';
+            if (!f.sttModel || f.sttModel === 'GPT-6-Luna') patch.sttModel = 'gpt-transcribe';
+          }
+          setF(patch);
+          if (v === 'shsms') setTimeout(() => this.loadShsmsModels(patch.sttUrl || defBase), 0);
+        }],
+        ['llmProvider', e => {
+          const v = e.target.value;
+          const patch = { llmProvider: v, llmKey: v === 'shsms' ? '' : f.llmKey };
+          if (v === 'shsms') {
+            patch.llmModel = (!f.llmModel || /^gpt-6-luna$/i.test(f.llmModel) || /^claude-/.test(f.llmModel)) ? 'GPT-6-Luna' : f.llmModel;
+            patch.llmUrl = (!f.llmUrl || /api\.openai\.com|anthropic\.com/i.test(f.llmUrl || '')) ? (f.sttUrl || defBase) : f.llmUrl;
+          } else if (v === 'claude') {
+            if (!/^claude-/.test(f.llmModel || '')) patch.llmModel = 'claude-haiku-5-5';
+            if (/api\.openai\.com|shsms\.ir|192\.168\./i.test(f.llmUrl || '')) patch.llmUrl = '';
+          } else if (v === 'openai') {
+            if (!f.llmModel || f.llmModel === 'GPT-6-Luna' || /^claude-/.test(f.llmModel || '')) patch.llmModel = 'gpt-6-luna';
+            if (!f.llmUrl || /shsms\.ir|192\.168\.|anthropic\.com/i.test(f.llmUrl || '')) patch.llmUrl = 'https://api.openai.com/v1';
+          }
+          setF(patch);
+          if (v === 'shsms') setTimeout(() => this.loadShsmsModels(patch.llmUrl || defBase), 0);
+        }],
+      ])),
+      sttUrlLabel: f.sttProvider === 'custom' ? 'آدرس کامل سرویس (فایل صوتی با POST ارسال می‌شود)' : isShsms ? 'آدرس پایه SHSMS' : 'آدرس پایه API',
+      sttUrlPh: isShsms ? defBase : 'https://api.openai.com/v1',
+      sttKeyLabel: 'کلید / توکن',
       sttKeyPh: d && d.settings.hasSttKey ? 'ذخیره‌شده (' + d.settings.sttKeyHint + ')' : 'sk-…',
-      sttHelp: f.sttProvider === 'openai' ? 'پیشنهاد: gpt-transcribe (دقیق‌ترین مدل OpenAI برای فارسی). هر سرویسی که API تبدیل گفتار OpenAI را پشتیبانی کند (مثل OpenAI یا سرویس‌های واسط داخلی) قابل استفاده است؛ آدرس پایه معمولاً به /v1 ختم می‌شود.' : f.sttProvider === 'custom' ? 'فایل با فیلد file و زبان با فیلد language ارسال می‌شود؛ پاسخ باید JSON شامل text (و در صورت امکان confidence) باشد.' : 'بدون تبدیل گفتار، پیام‌ها تحلیل نمی‌شوند.',
-      isLlm: f.llmProvider !== 'keywords', isClaude,
+      sttModelPh: isShsms ? 'GPT-6-Luna' : 'gpt-transcribe',
+      sttHelp,
+      shsmsKeyOk: isShsms && hasSharedKey,
+      shsmsKeyMissing: isShsms && !hasSharedKey,
+      llmShsmsKeyOk: isLlmShsms && hasSharedKey,
+      llmShsmsKeyMissing: isLlmShsms && !hasSharedKey,
+      shsmsKeyStatus: hasSharedKey
+        ? ('کلید SHSMS از تنظیمات پیامک متصل است' + (keyHint ? ' (' + keyHint + ')' : '') + '.')
+        : 'کلید SHSMS ذخیره نشده. یک‌بار در تنظیمات پیامک وارد کنید؛ همان کلید برای پیامک، تبدیل گفتار و تحلیل استفاده می‌شود.',
+      goSmsSettings,
+      showSttKeyField: !isShsms && f.sttProvider !== 'none',
+      showSttModelInput: !isShsms && f.sttProvider !== 'none',
+      isLlm: f.llmProvider !== 'keywords', isClaude, isLlmShsms,
+      showLlmKeyField: f.llmProvider !== 'keywords' && !isLlmShsms,
+      showLlmModelInput: f.llmProvider !== 'keywords' && !isLlmShsms,
+      showLlmModelChips: f.llmProvider === 'openai' || f.llmProvider === 'claude',
       models: chips(isClaude ? CLAUDE_MODELS : OPENAI_MODELS, 'llmModel'),
-      isSttOpenai: f.sttProvider === 'openai', sttModels: chips(STT_MODELS, 'sttModel'),
-      llmUrlLabel: isClaude ? 'آدرس API (اختیاری؛ خالی = آدرس رسمی Anthropic)' : 'آدرس پایه API',
-      llmUrlPh: isClaude ? 'https://api.anthropic.com' : 'https://api.example.com/v1',
+      isSttOpenai: f.sttProvider === 'openai', isSttShsms: isShsms, showSttLanguage: f.sttProvider !== 'shsms' && f.sttProvider !== 'none',
+      sttModels: chips(STT_MODELS, 'sttModel'),
+      shsmsModelOptions: modelOpts,
+      shsmsModelsPlaceholder: s.shsmsModelsBusy ? 'در حال دریافت مدل‌ها…' : (s.shsmsModelsErr ? 'خطا در دریافت مدل‌ها' : (modelOpts.length ? 'انتخاب مدل' : (hasSharedKey ? 'بارگذاری مدل‌ها…' : 'ابتدا کلید پیامک را ذخیره کنید'))),
+      shsmsModelsBtn: s.shsmsModelsBusy ? '…' : 'بروزرسانی',
+      reloadShsmsModels,
+      llmUrlLabel: isLlmShsms ? 'آدرس پایه SHSMS' : (isClaude ? 'آدرس API (اختیاری؛ خالی = آدرس رسمی Anthropic)' : 'آدرس پایه API'),
+      llmUrlPh: isLlmShsms ? defBase : (isClaude ? 'https://api.anthropic.com' : 'https://api.example.com/v1'),
       llmKeyPh: d && d.settings.hasLlmKey ? 'ذخیره‌شده (' + d.settings.llmKeyHint + ')' : (isClaude ? 'sk-ant-…' : 'sk-…'),
-      llmHelp: isClaude ? 'پیشنهاد: Claude Haiku 5.5 (ارزان). اگر مدل به دلیل سیاست‌های ایمنی از پاسخ خودداری کند، درخواست خودکار با مدل جایگزین پیشنهادی Anthropic تکرار می‌شود.' : f.llmProvider === 'openai' ? 'پیشنهاد: GPT-6 Luna (ارزان و برای خلاصه و دسته‌بندی کافی). هر سرویس سازگار با API گفتگوی OpenAI که خروجی JSON پشتیبانی کند هم قابل استفاده است.' : 'دسته‌بندی ساده با کلیدواژه‌های فارسی؛ دقت کمتر، بدون هزینه و بدون ارسال داده به بیرون.',
+      llmHelp: isLlmShsms
+        ? 'تحلیل از طریق SHSMS با همان کلید پیامک. مدل را از فهرست انتخاب کنید (نه تایپ آزاد). آدرس پیش‌فرض مثل تبدیل گفتار است و قابل ویرایش می‌ماند.'
+        : isClaude ? 'پیشنهاد: Claude Haiku 5.5 (ارزان). اگر مدل به دلیل سیاست‌های ایمنی از پاسخ خودداری کند، درخواست خودکار با مدل جایگزین پیشنهادی Anthropic تکرار می‌شود.'
+        : f.llmProvider === 'openai' ? 'پیشنهاد: GPT-6 Luna (ارزان و برای خلاصه و دسته‌بندی کافی). هر سرویس سازگار با API گفتگوی OpenAI که خروجی JSON پشتیبانی کند هم قابل استفاده است.'
+        : 'دسته‌بندی ساده با کلیدواژه‌های فارسی؛ دقت کمتر، بدون هزینه و بدون ارسال داده به بیرون.',
       sample: s.aiSample != null ? s.aiSample : 'سلام وقت بخیر، هفته پیش عمل بینی کردم و از دیشب ورم و درد دارم، لطفاً هرچه زودتر با من تماس بگیرید.',
       setSample: e => this.setState({ aiSample: e.target.value }),
-      save: async () => { try { const r = await persist(); this.toast(r.enabled ? 'تنظیمات هوش مصنوعی ذخیره شد؛ تحلیل خودکار فعال است' : 'تنظیمات ذخیره شد (تحلیل خودکار خاموش است)'); } catch (e) { this.toast('ذخیره ناموفق بود: ' + e.message); } },
-      testLlm: () => runTest(false), testStt: () => runTest(true), testBusy: s.aiBusy || '',
+      save: async () => {
+        if (f.enabled) {
+          if (requireSharedKey(false)) return;
+          if (isShsms && !(f.sttUrl || '').trim()) { this.toast('آدرس پایه SHSMS را وارد کنید'); return; }
+          if (isLlmShsms && !(f.llmUrl || '').trim()) { this.toast('آدرس پایه SHSMS برای تحلیل را وارد کنید'); return; }
+          if (isShsms && !(f.sttModel || '').trim()) { this.toast('مدل تبدیل گفتار SHSMS را انتخاب کنید'); return; }
+          if (isLlmShsms && !(f.llmModel || '').trim()) { this.toast('مدل تحلیل SHSMS را انتخاب کنید'); return; }
+        }
+        try { const r = await persist(); this.toast(r.enabled ? 'تنظیمات هوش مصنوعی ذخیره شد؛ تحلیل خودکار فعال است' : 'تنظیمات ذخیره شد (تحلیل خودکار خاموش است)'); }
+        catch (e) { this.toast('ذخیره ناموفق بود: ' + e.message); }
+      },
+      testLlm: () => { if (!f.enabled) { this.toast('ابتدا تحلیل خودکار را روشن کنید'); return; } runTest(false); },
+      testStt: () => { if (!f.enabled) { this.toast('ابتدا تحلیل خودکار را روشن کنید'); return; } runTest(true); },
+      testBusy: s.aiBusy || '',
       hasResult: result.length > 0, result,
       kpis: [
         { label: 'تحلیل‌شده', value: st ? st.done : '…', color: '#3d6a0c' },
@@ -3105,6 +4111,166 @@ class LiveApp extends React.Component {
     this.setState(st => ({ trTest: { ...st.trTest, [t.id]: text } }));
   }
 
+  /** Ensure logical shsms trunk exists, verify activation code with SHSMS, assign DID to tenant. */
+      async activateShsmsNumber(opts = {}) {
+    const code = String(opts.code || '').trim().replace(/\s+/g, '');
+    const tenantId = String(ME.tenantId || opts.tenantId || '').trim();
+    const quiet = !!opts.quiet;
+    if (!code) { if (!quiet) this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
+    if (!tenantId) { if (!quiet) this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
+    if (this.state.shsmsActBusy) return null;
+    this.setState({ shsmsActBusy: true });
+    try {
+      const r = await api('/trunks/shsms/activate', { code, tenantId, userId: opts.userId || undefined });
+      if (r.trunks) this.applyRemote({ trunks: r.trunks });
+      else if (Array.isArray(this.state.trunks)) {
+        try {
+          const cfg = await api('/bootstrap');
+          if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
+        } catch (_) { /* ignore */ }
+      }
+      this.setState({
+        shsmsActBusy: false,
+        shsmsActCode: '',
+        shsmsActTenant: tenantId,
+        form: opts.keepForm ? this.state.form : null,
+        trActCode: { ...(this.state.trActCode || {}), [opts.trunkId || 'tshsms']: '' },
+      });
+      if (!quiet) this.toast(r.message || ('شماره ' + (r.did || r.number || '') + ' افزوده شد'));
+      if (CAN('tenants') && !opts.skipReload) this.loadTenants();
+      if (ME.tenantId) this.loadAccount();
+      return r;
+    } catch (e) {
+      this.setState({ shsmsActBusy: false });
+      if (!quiet) this.toast(e.message || 'فعال‌سازی ناموفق بود');
+      if (quiet) throw e;
+      return null;
+    }
+  }
+
+  /** Ensure tenant has a logical shsms trunk card (idempotent). */
+  async ensureTenantShsmsTrunk() {
+    if (!ME.tenantId) return;
+    const trunks = this.state.trunks || [];
+    const exists = trunks.some(t => t && (t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS'));
+    if (exists) return;
+    try {
+      const r = await api('/trunks/shsms/ensure', {});
+      if (r && r.trunks) this.applyRemote({ trunks: r.trunks });
+    } catch (_) { /* ignore — user can still tap «ترانک shsms» */ }
+  }
+
+  /** Release a DID: tenant self-service or admin for a given tenant. Confirm first. */
+  async deleteAssignedDid(opts = {}) {
+    const did = String(opts.did || '').replace(/\D/g, '');
+    if (!did) return;
+    const label = opts.label || did;
+    if (!confirm('شماره «' + label + '» حذف (آزاد) شود؟')) return;
+    try {
+      let r;
+      if (ME.tenantId && (!opts.tenantId || opts.tenantId === ME.tenantId)) {
+        r = await api('/tenants/me/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadAccount();
+      } else {
+        const tenantId = String(opts.tenantId || '').trim();
+        if (!tenantId) { this.toast('مستأجر مشخص نیست'); return; }
+        r = await api('/tenants/' + tenantId + '/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadTenants();
+      }
+      this.toast((r && r.message) || 'شماره آزاد شد');
+      // Refresh trunk card activation meta if present
+      if (Array.isArray(this.state.trunks)) {
+        try {
+          const cfg = await api('/bootstrap');
+          if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
+        } catch (_) { /* ignore */ }
+      }
+    } catch (e) { this.toast(e.message || 'حذف شماره ناموفق بود'); }
+  }
+
+  /** Open modal to paste an shsms activation code only (no user/tenant picker). */
+  openShsmsActModal(opts = {}) {
+    const tenantId = String(opts.tenantId || ME.tenantId || '').trim();
+    if (!tenantId) { this.toast('مستأجر مقصد مشخص نیست'); return; }
+    this.setState({
+      shsmsModal: {
+        tenantId,
+        tenantName: opts.tenantName || '',
+        code: '',
+        busy: false,
+        err: '',
+      },
+    });
+  }
+
+  renderShsmsActModal() {
+    const m = this.state.shsmsModal;
+    if (!m) return null;
+    const set = (o) => this.setState({ shsmsModal: { ...m, ...o } });
+    const close = () => { if (!m.busy) this.setState({ shsmsModal: null }); };
+    const submit = async () => {
+      const code = String(m.code || '').trim().replace(/\s+/g, '');
+      if (!code) { set({ err: 'کد فعال‌سازی shsms را بچسبانید' }); return; }
+      set({ busy: true, err: '' });
+      try {
+        const r = await this.activateShsmsNumber({
+          code, tenantId: m.tenantId, trunkId: 'tshsms', quiet: true, skipReload: true,
+        });
+        this.setState({ shsmsModal: null });
+        this.toast((r && r.message) || 'شماره افزوده شد');
+        if (CAN('tenants')) this.loadTenants();
+        if (ME.tenantId) this.loadAccount();
+        if (ME.tenantId) await this.ensureTenantShsmsTrunk();
+      } catch (e) {
+        set({ busy: false, err: e.message || 'فعال‌سازی ناموفق بود' });
+      }
+    };
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={close}
+        style={{ position: 'fixed', inset: 0, zIndex: 240, background: 'rgba(11,37,69,.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div
+          onClick={e => e.stopPropagation()}
+          style={{ width: '100%', maxWidth: 460, background: '#fff', borderRadius: 20, padding: '22px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 17, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>افزودن شماره با کد shsms</div>
+            <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 6, lineHeight: 1.85 }}>
+              فقط کد ۶۴ کاراکتری را از پنل shsms بچسبانید
+              {m.tenantName ? <> — شماره به «<b>{m.tenantName}</b>» وصل می‌شود</> : ' — شماره به حساب شما وصل می‌شود'}
+              .
+            </div>
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#5B6B82', fontWeight: 600 }}>
+            کد فعال‌سازی
+            <textarea
+              value={m.code || ''}
+              onChange={e => set({ code: e.target.value, err: '' })}
+              rows={3}
+              dir="ltr"
+              autoFocus
+              placeholder="کد ۶۴ کاراکتری را اینجا بچسبانید"
+              disabled={!!m.busy}
+              style={{ border: '1px solid #E3E8EF', borderRadius: 12, padding: '10px 12px', background: '#F7F9FC', fontSize: 12, color: '#16213A', outline: 'none', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', resize: 'vertical', lineHeight: 1.6, textAlign: 'left' }}
+            />
+          </label>
+          {m.err ? <div style={{ fontSize: 12.5, color: '#b42318', background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 10, padding: '8px 10px', lineHeight: 1.7 }}>{m.err}</div> : null}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            <button type="button" disabled={!!m.busy} onClick={submit} style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#0A5C5B)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13, opacity: m.busy ? 0.75 : 1 }}>
+              {m.busy ? 'در حال تأیید…' : 'تأیید و تخصیص شماره'}
+            </button>
+            <button type="button" disabled={!!m.busy} onClick={close} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ---- click-to-call: the chosen extension rings first, then the patient is dialled (AMI Originate) ----
   async originate(p) {
     if (this.state.call) { this.toast('یک تماس در حال برقراری است'); return; }
@@ -3152,6 +4318,66 @@ class LiveApp extends React.Component {
     } catch (e) {
       this.setState({ call: null });
       this.toast('برقراری تماس ممکن نشد: ' + e.message);
+    }
+  }
+
+  /** Inbound test call: AMI Local/@from-trunk (or hear via desk) with the user's CallerID. */
+  async runSimulateInbound(fromRoute) {
+    const s = this.state;
+    const did = fromRoute ? s.testDid : (s.testInDid || (s.accountData && s.accountData.dids && s.accountData.dids[0] && s.accountData.dids[0].did) || '');
+    const cid = fromRoute ? s.testCid : (s.testInCid || '');
+    if (!String(did || '').replace(/\D/g, '')) { this.toast('DID مقصد را انتخاب کنید'); return; }
+    this.setState({ testInBusy: true });
+    try {
+      try { if (cid) localStorage.setItem('cc.testInCid', String(cid).replace(/\D/g, '')); } catch (e) { /* ignore */ }
+      const r = await api('/calls/simulate-inbound', {
+        did, cid, hear: fromRoute ? !!s.testInHear : !!s.testInHear, name: ME.name || 'تست ورودی',
+      });
+      this.toast(r.message || ('تست ورودی برقرار شد · کد میز: ' + (r.dialCode || '')));
+      if (!fromRoute && r.dialCode) this.setState({ testInDialCode: r.dialCode });
+    } catch (e) {
+      this.toast('تست ورودی ناموفق: ' + e.message);
+    } finally {
+      this.setState({ testInBusy: false });
+    }
+  }
+
+  async saveTestInboundCid() {
+    const cid = String(this.state.testInCid || '').replace(/\D/g, '');
+    if (!cid) { this.toast('شماره موبایل را وارد کنید'); return; }
+    try {
+      try { localStorage.setItem('cc.testInCid', cid); } catch (e) { /* ignore */ }
+      const r = await api('/calls/test-inbound-cid', { cid });
+      this.toast(r.dialHint || 'شماره برای *88 ذخیره شد');
+    } catch (e) {
+      this.toast('ذخیره شماره تست ناموفق: ' + e.message);
+    }
+  }
+
+  /** Activate short dial code (e.g. 23) → real inbound with saved mobile/DID. */
+  async saveTestInboundSetup() {
+    const en = v => String(v || '').replace(/[۰-۹]/g, x => '۰۱۲۳۴۵۶۷۸۹'.indexOf(x)).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '');
+    const s = this.state;
+    const cid = en(s.testInCid);
+    const did = en(s.testInDid || (s.accountData && s.accountData.dids && s.accountData.dids[0] && s.accountData.dids[0].did) || '');
+    const code = en(s.testInCode);
+    if (!cid) { this.toast('شماره موبایل خود را وارد کنید'); return; }
+    if (!did) { this.toast('DID مقصد را انتخاب کنید'); return; }
+    if (!code || code.length < 2) { this.toast('کد شماره‌گیری را وارد کنید (مثلاً ۲۳)'); return; }
+    this.setState({ testInBusy: true });
+    try {
+      try {
+        localStorage.setItem('cc.testInCid', cid);
+        localStorage.setItem('cc.testInCode', code);
+        localStorage.setItem('cc.testInDid', did);
+      } catch (e) { /* ignore */ }
+      const r = await api('/calls/test-inbound-setup', { cid, did, code });
+      this.setState({ testInDialCode: r.dialCode || code, testInStarCode: r.starCode || ('*88' + did) });
+      this.toast(r.message || r.dialHint || ('کد ' + code + ' فعال شد — از داخلی همان را بگیرید'));
+    } catch (e) {
+      this.toast('فعال‌سازی کد تست ناموفق: ' + e.message);
+    } finally {
+      this.setState({ testInBusy: false });
     }
   }
 
@@ -3233,6 +4459,19 @@ class LiveApp extends React.Component {
     if (!d) return <div style={{ padding: 40, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}>در حال بارگذاری…</div>;
     const inp = { padding: 9, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit' };
     const tenants = d.tenants || [];
+    const expiryFilter = s.tnExpiryFilter || 'all';
+    const filtered = filterTenantRows(tenants, {
+      q: s.tnQ || '',
+      expiredOnly: expiryFilter === 'expired',
+      expiringDays: expiryFilter === '7' ? 7 : expiryFilter === '30' ? 30 : null,
+      minCalls: s.tnMinCalls,
+      minAppointments: s.tnMinAppt,
+      sort: s.tnSort || 'expiresAsc',
+    });
+    const expiredN = tenants.filter(t => tenantExpiryTone(t) === 'expired').length;
+    const soonN = tenants.filter(t => tenantExpiryTone(t) === 'soon').length;
+    const totalCalls = tenants.reduce((n, t) => n + (Number(t.callCount) || 0), 0);
+    const totalAppts = tenants.reduce((n, t) => n + (Number(t.appointmentCount) || 0), 0);
     const userCount = tenants.reduce((n, t) => n + ((t.users || []).length), 0);
     const didAssigned = tenants.reduce((n, t) => n + ((t.dids || []).length), 0);
     const freeDids = d.pool?.free ?? Math.max(0, (d.pool?.total || 1000) - didAssigned);
@@ -3241,7 +4480,7 @@ class LiveApp extends React.Component {
     const btnPrimary = { border: 'none', background: '#fff', color: '#0B2545', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800 };
     return (
       <div style={{ minHeight: '100vh', background: 'radial-gradient(900px 420px at 100% -10%,rgba(43,179,163,.18),transparent 55%),radial-gradient(700px 380px at 0% 0%,rgba(29,78,137,.12),transparent 50%),#F3F6FA', padding: '20px 18px 48px', fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl', color: '#0B2545' }}>
-        <div style={{ maxWidth: 1040, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <button type="button" onClick={back} style={{ alignSelf: 'flex-start', border: '1px solid #E3E8EF', background: '#fff', borderRadius: 10, padding: '6px 12px', cursor: 'pointer', fontFamily: 'inherit', color: '#3A4A63' }}>← بازگشت به تنظیمات</button>
 
           <section style={{ position: 'relative', overflow: 'hidden', borderRadius: 24, background: 'linear-gradient(135deg,#0B2545 0%,#123A66 48%,#0D5C63 100%)', color: '#fff', padding: '28px 26px 24px', boxShadow: '0 24px 50px -34px rgba(11,37,69,.65)' }}>
@@ -3251,10 +4490,11 @@ class LiveApp extends React.Component {
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#5FD0C2', letterSpacing: '.3px', marginBottom: 8 }}>Neuron · voip.s8n.ir</div>
                 <h1 style={{ margin: 0, fontSize: 28, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800, lineHeight: 1.45 }}>مدیریت مستأجرها</h1>
                 <p style={{ margin: '8px 0 0', fontSize: 13.5, color: '#C9D3E3', lineHeight: 1.8, maxWidth: 480 }}>
-                  تخصیص DID بازهٔ ۳۱۹۸۵، کاربران هر مستأجر، و ورود سریع به پنل آن‌ها — همه در یک صفحه.
+                  جدول کامل مستأجرها با فیلتر انقضا، تعداد تماس و نوبت، و مدیریت DID — همه در یک صفحه.
                 </p>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 18 }}>
                   <button type="button" onClick={() => this.setState({ tnForm: { ...blankForm(), defaultDest: (queues[0] && queues[0].id) || '' } })} style={btnPrimary}>مستأجر جدید</button>
+                  <button type="button" onClick={() => this.setState({ page: 'storagePkgs' })} style={btnGhost}>بسته‌های فضای ذخیره‌سازی</button>
                   <button type="button" onClick={() => this.setState({ page: 'dids', didInvPage: 1 })} style={btnGhost}>فهرست کامل DID</button>
                 </div>
               </div>
@@ -3270,20 +4510,24 @@ class LiveApp extends React.Component {
                   <div style={{ fontSize: 11, color: '#9FE0D6', marginTop: 4 }}>از {fa(poolTotal)} شمارهٔ ۳۱۹۸۵</div>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.12)', borderRadius: 14, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: '#9FB0C8' }}>مستأجرها</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{fa(tenants.length)}</div>
+                  <div style={{ fontSize: 11, color: '#9FB0C8' }}>منقضی / نزدیک</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{fa(expiredN)} · {fa(soonN)}</div>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.12)', borderRadius: 14, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: '#9FB0C8' }}>DID تخصیص‌شده</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{fa(didAssigned)}</div>
+                  <div style={{ fontSize: 11, color: '#9FB0C8' }}>تماس · نوبت</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{fa(totalCalls)} · {fa(totalAppts)}</div>
                 </div>
               </div>
             </div>
           </section>
 
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-            <h2 style={{ margin: 0, fontSize: 16, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800 }}>فهرست مستأجرها</h2>
-            <div style={{ fontSize: 12, color: '#5B6B82' }}>بازه <b dir="ltr">{d.pool?.min}…{d.pool?.max}</b></div>
+            <h2 style={{ margin: 0, fontSize: 16, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800 }}>جدول مستأجرها</h2>
+            <div style={{ fontSize: 12, color: '#5B6B82' }}>
+              نمایش {fa(filtered.length)} از {fa(tenants.length)}
+              {' · '}بازه <b dir="ltr">{d.pool?.min}…{d.pool?.max}</b>
+            </div>
           </div>
 
           {f && f.createdLogin && (
@@ -3294,7 +4538,10 @@ class LiveApp extends React.Component {
                 نام کاربری: <b dir="ltr">{f.createdLogin.username}</b><br />
                 رمز: <b dir="ltr">{f.createdLogin.password}</b>
               </div>
-              <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ marginTop: 12, border: 'none', background: '#0B2545', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id || (f.createdLogin && f.createdLogin.tenantId), tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                <button type="button" onClick={() => this.setState({ tnForm: null })} style={{ border: '1px solid #9FCFCC', background: '#fff', color: '#0B2545', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>بستن</button>
+              </div>
             </div>
           )}
 
@@ -3305,16 +4552,13 @@ class LiveApp extends React.Component {
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام سازمان<input value={f.name} onChange={e => setF({ name: e.target.value })} style={inp} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>شناسه انگلیسی (اختیاری)<input value={f.slug} onChange={e => setF({ slug: e.target.value })} dir="ltr" disabled={f.mode === 'edit'} style={{ ...inp, textAlign: 'left', opacity: f.mode === 'edit' ? 0.6 : 1 }} /></label>
                 <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>مقصد ورودی پیش‌فرض<select value={f.defaultDest} onChange={e => setF({ defaultDest: e.target.value })} style={inp}>{destOpts.map(o => <option key={o.id || 'x'} value={o.id}>{o.label}</option>)}</select></label>
-                {f.mode === 'create' && (
-                  <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    شماره DID (۳۱۹۸۵ + سه رقم)
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span dir="ltr" style={{ fontWeight: 700, letterSpacing: 1 }}>31985</span>
-                      <input value={f.didSuffix} onChange={e => setF({ didSuffix: e.target.value.replace(/\D/g, '').slice(0, 3) })} dir="ltr" placeholder="007" maxLength={3} style={{ ...inp, width: 72, textAlign: 'left' }} />
-                    </div>
-                  </label>
-                )}
               </div>
+              {f.mode === 'edit' && f.id ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id, tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                  <span style={{ fontSize: 12, color: '#5B6B82' }}>پنجرهٔ چسباندن کد فعال‌سازی باز می‌شود</span>
+                </div>
+              ) : null}
 
               {f.mode === 'create' && (
                 <div>
@@ -3371,7 +4615,7 @@ class LiveApp extends React.Component {
               {f.mode === 'create' && (
                 <label style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, color: '#3A4A63' }}>
                   <input type="checkbox" checked={!!f.confirm} onChange={e => setF({ confirm: e.target.checked })} />
-                  اطلاعات ورود و شماره DID را بررسی کردم و تأیید می‌کنم
+                  اطلاعات ورود را بررسی کردم؛ بعد از ساخت می‌توانم شماره را با کد shsms اضافه کنم
                 </label>
               )}
 
@@ -3383,12 +4627,13 @@ class LiveApp extends React.Component {
                       const r = await api('/tenants', {
                         name: f.name, slug: f.slug || undefined, defaultDest: f.defaultDest,
                         username: f.username, password: f.password, userName: f.userName || f.name,
-                        didSuffix: f.didSuffix, features: f.features, planPeriod: f.planPeriod,
+                        features: f.features, planPeriod: f.planPeriod,
                         priceToman: Number(f.priceToman || 0), note: f.note,
                       });
-                      this.setState({ tnForm: { ...f, createdLogin: r.login } });
+                      this.setState({ tnForm: { ...f, id: r.id, createdLogin: { ...(r.login || {}), tenantId: r.id } } });
                       this.loadTenants();
                       this.toast(r.message || 'ساخته شد');
+                      this.openShsmsActModal({ tenantId: r.id, tenantName: f.name });
                     } else {
                       await api('/tenants/' + f.id, {
                         name: f.name, defaultDest: f.defaultDest, note: f.note,
@@ -3406,148 +4651,207 @@ class LiveApp extends React.Component {
             </div>
           )}
 
-          {tenants.map(t => {
-            const st = statusBadge(t);
-            const exp = t.expiresAt ? new Date(t.expiresAt).toLocaleString('fa-IR') : '—';
-            const uN = (t.users || []).length;
-            const dN = (t.dids || []).length;
-            const ghostBtn = { border: '1px solid #E3E8EF', background: '#fff', padding: '7px 11px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, color: '#3A4A63' };
-            return (
-              <article key={t.id} style={{ background: '#fff', border: '1px solid ' + (t.accessOk === false ? '#f5c2c0' : '#E3E8EF'), borderRadius: 20, padding: 0, overflow: 'hidden', boxShadow: '0 10px 28px -24px rgba(11,37,69,.35)', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ padding: '16px 18px 14px', display: 'flex', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start', borderBottom: '1px solid #F0F3F7' }}>
-                  <div style={{ minWidth: 220, flex: '1 1 240px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0, fontSize: 18, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800 }}>{t.name}</h3>
-                      <span style={{ fontWeight: 500, color: '#7A889C', fontSize: 12 }} dir="ltr">/{t.slug}</span>
-                      <span style={{ background: st.bg, color: st.c, fontSize: 11, padding: '2px 9px', borderRadius: 999, fontWeight: 700 }}>{st.t}</span>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 8, lineHeight: 1.75 }}>
-                      اشتراک <b>{t.planLabel || t.planPeriod}</b>
-                      {' · '}قیمت <b>{fa((t.priceToman || 0).toLocaleString('en-US'))} تومان</b>
-                      {' · '}انقضا <b>{exp}</b>
-                      {t.defaultDest ? <>{' · '}مقصد <b dir="ltr">{t.defaultDest}</b></> : null}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-                      <span style={{ background: '#F3F6FA', border: '1px solid #E3E8EF', borderRadius: 10, padding: '5px 10px', fontSize: 12, fontWeight: 700 }}>افراد: {fa(uN)}</span>
-                      <span style={{ background: '#E3F2F1', border: '1px solid #C7E6E3', borderRadius: 10, padding: '5px 10px', fontSize: 12, fontWeight: 700, color: '#0A5C5B' }}>DID: {fa(dN)}</span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'stretch', minWidth: 180 }}>
-                    <button type="button" onClick={() => this.enterTenant(t)} title="ورود به پنل این مستأجر با دسترسی مدیر سامانه" style={{ border: 'none', background: 'linear-gradient(135deg,#1D4E89,#0E7C7B)', color: '#fff', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>ورود با این مستأجر</button>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      <button type="button" onClick={() => openEdit(t)} style={ghostBtn}>ویرایش</button>
-                      <button type="button" onClick={async () => {
-                        try {
-                          const r = await api('/tenants/' + t.id + '/pay/simulate', { success: true });
-                          this.toast(r.message || 'پرداخت موفق'); this.loadTenants();
-                        } catch (e) { this.toast(e.message); }
-                      }} style={{ ...ghostBtn, borderColor: '#9FCFCC', background: '#E3F2F1', color: '#0A5C5B' }}>پرداخت ✓</button>
-                      <button type="button" onClick={async () => {
-                        try { await api('/tenants/' + t.id + '/pay/simulate', { success: false }); this.toast('پرداخت ناموفق ثبت شد'); this.loadTenants(); }
-                        catch (e) { this.toast(e.message); }
-                      }} style={ghostBtn}>ناموفق</button>
-                      <button type="button" onClick={async () => { try { await api('/tenants/' + t.id, { active: !t.active }, 'PUT'); this.loadTenants(); } catch (e) { this.toast(e.message); } }} style={{ ...ghostBtn, background: t.active ? '#fff' : '#fdeceb' }}>{t.active ? 'غیرفعال' : 'فعال'}</button>
-                      <button type="button" onClick={async () => { if (!confirm('حذف مستأجر «' + t.name + '»؟')) return; try { await api('/tenants/' + t.id, null, 'DELETE'); this.toast('حذف شد'); this.loadTenants(); } catch (e) { this.toast(e.message); } }} style={{ ...ghostBtn, borderColor: '#f5c2c0', background: '#fdeceb', color: '#b42318' }}>حذف</button>
-                    </div>
-                  </div>
-                </div>
-                <div style={{ padding: '12px 18px', display: 'flex', flexWrap: 'wrap', gap: 6, background: '#FAFBFC', borderBottom: '1px solid #F0F3F7' }}>
-                  {featKeys.map(k => {
-                    const on = t.features ? t.features[k] !== false : true;
-                    return (
-                      <button key={k} type="button" onClick={() => toggleFeatLive(t, k)} title="کلیک برای روشن/خاموش" style={{ border: '1px solid ' + (on ? '#9FCFCC' : '#E3E8EF'), background: on ? '#E3F2F1' : '#fff', color: on ? '#0A5C5B' : '#7A889C', borderRadius: 999, padding: '4px 10px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>
-                        {labels[k]} {on ? '✓' : '✗'}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div style={{ padding: '14px 18px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های DID و کاربر</div>
-                  {(t.dids || []).length === 0 && <div style={{ fontSize: 12, color: '#7A889C' }}>هنوز شماره‌ای به این مستأجر تخصیص نشده.</div>}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {(t.dids || []).map(x => (
-                      <div key={x.did} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fff', border: '1px solid #E3E8EF', borderRadius: 10, padding: '8px 10px' }}>
-                        <span dir="ltr" style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.5 }}>{x.did}</span>
-                        <span style={{ fontSize: 12, color: x.username ? '#0A5C5B' : '#B54708', fontWeight: 700 }}>
-                          {x.username ? ('→ کاربر ' + x.username + (x.userName ? ' (' + x.userName + ')' : '')) : '→ بدون کاربر'}
-                        </span>
-                        <select
-                          value={x.userId || ''}
-                          onChange={async e => {
-                            const userId = e.target.value || null;
-                            try {
-                              const r = await api('/tenants/' + t.id + '/dids/' + x.did + '/user', { userId }, 'PUT');
-                              this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
-                              this.loadTenants();
-                            } catch (err) { this.toast(err.message); }
-                          }}
-                          style={{ marginRight: 'auto', padding: '6px 8px', borderRadius: 8, border: '1px solid #E3E8EF', fontFamily: 'inherit', fontSize: 12, minWidth: 140 }}
-                        >
-                          <option value="">بدون کاربر</option>
-                          {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}{u.active ? '' : ' (غیرفعال)'}</option>)}
-                        </select>
-                        <button type="button" title="آزاد کردن شماره" onClick={async () => {
-                          try { const r = await api('/tenants/' + t.id + '/dids/' + x.did, null, 'DELETE'); this.toast(r.message || 'آزاد شد'); this.loadTenants(); }
-                          catch (e) { this.toast(e.message); }
-                        }} style={{ border: '1px solid #f5c2c0', background: '#fdeceb', color: '#b42318', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12 }}>حذف</button>
-                      </div>
-                    ))}
-                  </div>
-                  {(t.users || []).length > 0 && (
-                    <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ fontWeight: 700, fontSize: 12, color: '#3A4A63' }}>به‌تفکیک کاربر</div>
-                      {(t.users || []).map(u => (
-                        <div key={u.id} style={{ fontSize: 12, color: '#3A4A63', lineHeight: 1.7 }}>
-                          <b dir="ltr">{u.username}</b>{u.active ? '' : ' (غیرفعال)'}
-                          {' · '}
-                          {(u.dids && u.dids.length)
-                            ? <span dir="ltr">{u.dids.join(' · ')}</span>
-                            : <span style={{ color: '#7A889C' }}>بدون شماره</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span dir="ltr" style={{ fontWeight: 700 }}>31985</span>
-                  <input value={(s.tnDidSuffix && s.tnDidSuffix[t.id]) || ''} onChange={e => this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: e.target.value.replace(/\D/g, '').slice(0, 3) } })} placeholder="007" dir="ltr" maxLength={3} style={{ padding: 8, borderRadius: 10, width: 64, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
-                  <select
-                    value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
-                    onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
-                    style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
-                  >
-                    <option value="">کاربر (اختیاری)</option>
-                    {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
-                  </select>
-                  <button type="button" onClick={async () => {
-                    const suf = (s.tnDidSuffix && s.tnDidSuffix[t.id]) || '';
-                    const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
-                    try {
-                      const r = await api('/tenants/' + t.id + '/dids', { didSuffix: suf, userId: userId || undefined });
-                      this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
-                      this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: '' } });
-                      this.loadTenants();
-                    } catch (e) { this.toast(e.message); }
-                  }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>تخصیص DID</button>
-                  <span style={{ fontSize: 11, color: '#7A889C' }}>آزاد: {(d.freeSample || []).slice(0, 5).join(' · ') || '—'}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
-                  <input value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].username) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), username: e.target.value } } })} placeholder="کاربر جدید" dir="ltr" style={{ padding: 8, borderRadius: 10, width: 120, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
-                  <input type="password" value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].password) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), password: e.target.value } } })} placeholder="رمز" style={{ padding: 8, borderRadius: 10, width: 120, border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
-                  <button type="button" onClick={async () => {
-                    const u = (s.tnUser && s.tnUser[t.id]) || {};
-                    try {
-                      await api('/tenants/' + t.id + '/users', { username: u.username, password: u.password, name: t.name, role: 'admin' });
-                      this.toast('کاربر مستأجر ساخته شد'); this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: {} } }); this.loadTenants();
-                    } catch (e) { this.toast(e.message); }
-                  }} style={{ border: 'none', background: '#1D4E89', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>افزودن کاربر</button>
-                </div>
-                </div>
-              </article>
-            );
-          })}
-          {!tenants.length && <div style={{ color: '#5B6B82', padding: 20, background: '#fff', borderRadius: 16, border: '1px dashed #E3E8EF' }}>هنوز مستأجری ساخته نشده. با فرم بالا بسازید؛ شماره به شکل ۳۱۹۸۵ + سه رقم است.</div>}
+
+          <div style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                value={s.tnQ || ''}
+                onChange={e => this.setState({ tnQ: e.target.value })}
+                placeholder="جستجوی نام، شناسه یا DID"
+                style={{ flex: '1 1 200px', minWidth: 180, padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit' }}
+              />
+              <select value={s.tnSort || 'expiresAsc'} onChange={e => this.setState({ tnSort: e.target.value })} style={{ padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit' }}>
+                <option value="expiresAsc">انقضا · نزدیک‌ترین</option>
+                <option value="expiresDesc">انقضا · دورترین</option>
+                <option value="callsDesc">تماس · بیشترین</option>
+                <option value="callsAsc">تماس · کمترین</option>
+                <option value="appointmentsDesc">نوبت · بیشترین</option>
+                <option value="appointmentsAsc">نوبت · کمترین</option>
+                <option value="nameAsc">نام</option>
+              </select>
+              <input value={s.tnMinCalls ?? ''} onChange={e => this.setState({ tnMinCalls: e.target.value.replace(/\D/g, '') })} placeholder="حداقل تماس" dir="ltr" style={{ width: 96, padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', textAlign: 'left' }} />
+              <input value={s.tnMinAppt ?? ''} onChange={e => this.setState({ tnMinAppt: e.target.value.replace(/\D/g, '') })} placeholder="حداقل نوبت" dir="ltr" style={{ width: 96, padding: 10, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', textAlign: 'left' }} />
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {[
+                { id: 'all', label: 'لیست کامل' },
+                { id: 'expired', label: 'منقضی‌شده‌ها' },
+                { id: '7', label: 'انقضا ≤ ۷ روز' },
+                { id: '30', label: 'انقضا ≤ ۳۰ روز' },
+              ].map(x => {
+                const cur = s.tnExpiryFilter || 'all';
+                const on = cur === x.id;
+                return (
+                  <button key={x.id} type="button" onClick={() => this.setState({ tnExpiryFilter: x.id })} style={{ border: '1px solid ' + (on ? '#0A5C5B' : '#E3E8EF'), background: on ? '#E3F2F1' : '#fff', color: on ? '#0A5C5B' : '#3A4A63', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: on ? 700 : 500 }}>{x.label}</button>
+                );
+              })}
+              <button type="button" onClick={() => this.setState({ tnQ: '', tnExpiryFilter: 'all', tnSort: 'expiresAsc', tnMinCalls: '', tnMinAppt: '' })} style={{ border: '1px solid #E3E8EF', background: '#F7F9FC', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', color: '#5B6B82' }}>پاک کردن فیلتر</button>
+            </div>
+          </div>
+
+          <div style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, overflow: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 920, fontSize: 13 }}>
+              <thead>
+                <tr style={{ background: '#F7F9FC', color: '#5B6B82', fontSize: 12, textAlign: 'right' }}>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>مستأجر</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>وضعیت</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>انقضا</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>تماس</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>نوبت</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>فضا</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>DID / کاربر</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>آخرین فعالیت</th>
+                  <th style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>عملیات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(t => {
+                  const st = statusBadge(t);
+                  const tone = tenantExpiryTone(t);
+                  const expColor = tone === 'expired' ? '#b42318' : tone === 'soon' ? '#b54708' : tone === 'warn' ? '#9a6700' : '#3A4A63';
+                  const expBg = tone === 'expired' ? '#fdeceb' : tone === 'soon' ? '#fff4e5' : tone === 'warn' ? '#fffaeb' : 'transparent';
+                  const exp = t.expiresAt ? new Date(t.expiresAt).toLocaleString('fa-IR') : '—';
+                  const last = t.lastActivityAt ? new Date(t.lastActivityAt).toLocaleString('fa-IR') : '—';
+                  const uN = (t.users || []).length;
+                  const dN = (t.dids || []).length;
+                  const expanded = s.tnExpanded === t.id;
+                  const ghostBtn = { border: '1px solid #E3E8EF', background: '#fff', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, color: '#3A4A63' };
+                  const quotaGb = ((t.storageQuotaMb || 0) / 1024);
+                  const quotaLabel = quotaGb >= 1 ? (Math.round(quotaGb * 10) / 10).toLocaleString('fa-IR') + ' GB' : fa(t.storageQuotaMb || 0) + ' MB';
+                  return (
+                    <React.Fragment key={t.id}>
+                      <tr style={{ borderTop: '1px solid #F0F3F7', background: expanded ? '#FAFBFC' : (tone === 'expired' ? '#FFF8F7' : '#fff') }}>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>
+                          <div style={{ fontWeight: 800, fontFamily: "'Noto Kufi Arabic',sans-serif" }}>{t.name}</div>
+                          <div style={{ fontSize: 11, color: '#7A889C' }} dir="ltr">/{t.slug}</div>
+                          <div style={{ fontSize: 11, color: '#5B6B82', marginTop: 4 }}>{t.planLabel || t.planPeriod} · {fa((t.priceToman || 0).toLocaleString('en-US'))} ت</div>
+                        </td>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>
+                          <span style={{ background: st.bg, color: st.c, fontSize: 11, padding: '3px 9px', borderRadius: 999, fontWeight: 700 }}>{st.t}</span>
+                        </td>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>
+                          <span style={{ background: expBg, color: expColor, fontWeight: 700, padding: '3px 8px', borderRadius: 8, display: 'inline-block' }}>{exp}</span>
+                        </td>
+                        <td style={{ padding: '12px', verticalAlign: 'top', fontWeight: 800 }}>{fa(t.callCount || 0)}</td>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>
+                          <div style={{ fontWeight: 800 }}>{fa(t.appointmentCount || 0)}</div>
+                          <div style={{ fontSize: 10, color: '#7A889C' }}>خط نوبت: {fa(t.bookingLineCount || 0)}</div>
+                        </td>
+                        <td style={{ padding: '12px', verticalAlign: 'top', fontWeight: 700 }}>{quotaLabel}</td>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>{fa(dN)} / {fa(uN)}</td>
+                        <td style={{ padding: '12px', verticalAlign: 'top', fontSize: 12, color: '#5B6B82' }}>{last}</td>
+                        <td style={{ padding: '12px', verticalAlign: 'top' }}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" onClick={() => this.setState({ tnExpanded: expanded ? null : t.id })} style={ghostBtn}>{expanded ? 'بستن' : 'جزئیات'}</button>
+                            <button type="button" onClick={() => this.enterTenant(t)} style={{ ...ghostBtn, border: 'none', background: 'linear-gradient(135deg,#1D4E89,#0E7C7B)', color: '#fff', fontWeight: 700 }}>ورود</button>
+                            <button type="button" onClick={() => openEdit(t)} style={ghostBtn}>ویرایش</button>
+                          </div>
+                        </td>
+                      </tr>
+                      {expanded && (
+                        <tr>
+                          <td colSpan={9} style={{ padding: 0, background: '#FAFBFC', borderTop: '1px solid #E3E8EF' }}>
+                            <div style={{ padding: '14px 16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button type="button" onClick={async () => {
+                                  try {
+                                    const r = await api('/tenants/' + t.id + '/pay/simulate', { success: true });
+                                    this.toast(r.message || 'پرداخت موفق'); this.loadTenants();
+                                  } catch (e) { this.toast(e.message); }
+                                }} style={{ ...ghostBtn, borderColor: '#9FCFCC', background: '#E3F2F1', color: '#0A5C5B' }}>پرداخت ✓</button>
+                                <button type="button" onClick={async () => {
+                                  try { await api('/tenants/' + t.id + '/pay/simulate', { success: false }); this.toast('پرداخت ناموفق ثبت شد'); this.loadTenants(); }
+                                  catch (e) { this.toast(e.message); }
+                                }} style={ghostBtn}>ناموفق</button>
+                                <button type="button" onClick={async () => { try { await api('/tenants/' + t.id, { active: !t.active }, 'PUT'); this.loadTenants(); } catch (e) { this.toast(e.message); } }} style={{ ...ghostBtn, background: t.active ? '#fff' : '#fdeceb' }}>{t.active ? 'غیرفعال' : 'فعال'}</button>
+                                <button type="button" onClick={async () => { if (!confirm('حذف مستأجر «' + t.name + '»؟')) return; try { await api('/tenants/' + t.id, null, 'DELETE'); this.toast('حذف شد'); this.loadTenants(); } catch (e) { this.toast(e.message); } }} style={{ ...ghostBtn, borderColor: '#f5c2c0', background: '#fdeceb', color: '#b42318' }}>حذف</button>
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                {featKeys.map(k => {
+                                  const on = t.features ? t.features[k] !== false : true;
+                                  return (
+                                    <button key={k} type="button" onClick={() => toggleFeatLive(t, k)} title="کلیک برای روشن/خاموش" style={{ border: '1px solid ' + (on ? '#9FCFCC' : '#E3E8EF'), background: on ? '#E3F2F1' : '#fff', color: on ? '#0A5C5B' : '#7A889C', borderRadius: 999, padding: '4px 10px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                      {labels[k]} {on ? '✓' : '✗'}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                <div style={{ fontWeight: 800, fontSize: 13 }}>شماره‌های DID و کاربر</div>
+                                {(t.dids || []).length === 0 && <div style={{ fontSize: 12, color: '#7A889C' }}>هنوز شماره‌ای به این مستأجر تخصیص نشده.</div>}
+                                {(t.dids || []).map(x => (
+                                  <div key={x.did} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#F7F9FC', border: '1px solid #E3E8EF', borderRadius: 10, padding: '8px 10px' }}>
+                                    <span dir="ltr" style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.5 }}>{x.did}</span>
+                                    <span style={{ fontSize: 12, color: x.username ? '#0A5C5B' : '#B54708', fontWeight: 700 }}>
+                                      {x.username ? ('→ کاربر ' + x.username + (x.userName ? ' (' + x.userName + ')' : '')) : '→ بدون کاربر'}
+                                    </span>
+                                    <select
+                                      value={x.userId || ''}
+                                      onChange={async e => {
+                                        const userId = e.target.value || null;
+                                        try {
+                                          const r = await api('/tenants/' + t.id + '/dids/' + x.did + '/user', { userId }, 'PUT');
+                                          this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
+                                          this.loadTenants();
+                                        } catch (err) { this.toast(err.message); }
+                                      }}
+                                      style={{ marginRight: 'auto', padding: '6px 8px', borderRadius: 8, border: '1px solid #E3E8EF', fontFamily: 'inherit', fontSize: 12, minWidth: 140 }}
+                                    >
+                                      <option value="">بدون کاربر</option>
+                                      {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}{u.active ? '' : ' (غیرفعال)'}</option>)}
+                                    </select>
+                                    <button type="button" title="آزاد کردن شماره" onClick={async () => {
+                                      try { const r = await api('/tenants/' + t.id + '/dids/' + x.did, null, 'DELETE'); this.toast(r.message || 'آزاد شد'); this.loadTenants(); }
+                                      catch (e) { this.toast(e.message); }
+                                    }} style={{ border: '1px solid #f5c2c0', background: '#fdeceb', color: '#b42318', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12 }}>حذف</button>
+                                  </div>
+                                ))}
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
+                                  <span dir="ltr" style={{ fontWeight: 700 }}>31985</span>
+                                  <input value={(s.tnDidSuffix && s.tnDidSuffix[t.id]) || ''} onChange={e => this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: e.target.value.replace(/\D/g, '').slice(0, 3) } })} placeholder="007" dir="ltr" maxLength={3} style={{ padding: 8, borderRadius: 10, width: 64, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
+                                  <select
+                                    value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
+                                    onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
+                                    style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
+                                  >
+                                    <option value="">کاربر (اختیاری)</option>
+                                    {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
+                                  </select>
+                                  <button type="button" onClick={async () => {
+                                    const suf = (s.tnDidSuffix && s.tnDidSuffix[t.id]) || '';
+                                    const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
+                                    try {
+                                      const r = await api('/tenants/' + t.id + '/dids', { didSuffix: suf, userId: userId || undefined });
+                                      this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
+                                      this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: '' } });
+                                      this.loadTenants();
+                                    } catch (e) { this.toast(e.message); }
+                                  }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>تخصیص DID</button>
+                                  <span style={{ fontSize: 11, color: '#7A889C' }}>آزاد: {(d.freeSample || []).slice(0, 5).join(' · ') || '—'}</span>
+                                </div>
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
+                                  <input value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].username) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), username: e.target.value } } })} placeholder="کاربر جدید" dir="ltr" style={{ padding: 8, borderRadius: 10, width: 120, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
+                                  <input type="password" value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].password) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), password: e.target.value } } })} placeholder="رمز" style={{ padding: 8, borderRadius: 10, width: 120, border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
+                                  <button type="button" onClick={async () => {
+                                    const u = (s.tnUser && s.tnUser[t.id]) || {};
+                                    try {
+                                      await api('/tenants/' + t.id + '/users', { username: u.username, password: u.password, name: t.name, role: 'admin' });
+                                      this.toast('کاربر مستأجر ساخته شد'); this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: {} } }); this.loadTenants();
+                                    } catch (e) { this.toast(e.message); }
+                                  }} style={{ border: 'none', background: '#1D4E89', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit' }}>افزودن کاربر</button>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!filtered.length && <div style={{ color: '#5B6B82', padding: 20 }}>هیچ مستأجری با این فیلتر نیست. فیلتر را پاک کنید یا مستأجر جدید بسازید.</div>}
+          </div>
         </div>
       </div>
     );
@@ -3643,18 +4947,24 @@ class LiveApp extends React.Component {
     if (!d) return <div style={{ padding: 40, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}>در حال بارگذاری…</div>;
     const t = d.tenant || {};
     const st = d.storage || {};
+    const packages = (d.packages || []).filter(p => p && p.active !== false);
     const labels = d.featureLabels || {};
     const feats = d.features || {};
     const access = d.access || {};
     const statusText = !t.active ? 'غیرفعال' : access.locked ? (access.reason === 'expired' ? 'منقضی — قفل' : 'قفل') : 'فعال';
     const statusColor = access.locked || !t.active ? '#b42318' : '#0A5C5B';
     const pct = Math.min(100, st.pct || 0);
-    const barColor = pct >= 95 ? '#b42318' : pct >= 80 ? '#b54708' : '#0E7C7B';
-    const buy = async (success) => {
+    const barColor = pct >= 90 ? '#b42318' : pct >= 80 ? '#b54708' : '#0E7C7B';
+    const buy = async (pkg, success) => {
       try {
-        const r = await api('/tenants/me/storage/buy', { gb: 1, success });
+        const body = pkg && pkg.id
+          ? { packageId: pkg.id, success }
+          : { gb: (pkg && pkg.gb) || 1, success };
+        const r = await api('/tenants/me/storage/buy', body);
         this.toast(r.message || (success ? 'فضا اضافه شد' : 'پرداخت ناموفق'));
+        if (r.storage) this.tenantInfo = { ...(this.tenantInfo || {}), storage: r.storage };
         this.loadAccount();
+        this.forceUpdate();
       } catch (e) { this.toast(e.message); }
     };
     return (
@@ -3681,9 +4991,12 @@ class LiveApp extends React.Component {
           </div>
 
           <div style={{ background: '#fff', border: '1px solid #9FCFCC', borderRadius: 16, padding: 18 }}>
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>شماره‌های من (DID)</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontWeight: 800 }}>شماره‌های من (DID)</div>
+              <button type="button" onClick={() => this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: t.name || '' })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}>افزودن شماره با کد shsms</button>
+            </div>
             <div style={{ fontSize: 12.5, color: '#5B6B82', lineHeight: 1.9, marginBottom: 12 }}>
-              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای تست، یکی از شماره‌ها را از خط بیرونی بگیرید.
+              تماس ورودی به این شماره‌ها وارد منوی تلفنی (IVR) حساب شما می‌شود. برای افزودن شماره، کد فعال‌سازی را از پنل shsms بچسبانید.
             </div>
             {(d.dids || []).length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -3695,15 +5008,98 @@ class LiveApp extends React.Component {
                         {i === 0 ? 'پیشنهاد تست ورودی · منوی IVR' : 'ورودی به همان منوی IVR'}
                         {x.note ? ' · ' + x.note : ''}
                       </div>
+                      <div dir="ltr" style={{ fontSize: 12, fontWeight: 700, color: '#0A5C5B', marginTop: 4 }}>*88{x.did}</div>
                     </div>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', borderRadius: 999, padding: '4px 10px' }}>تخصیص‌شده</span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', borderRadius: 999, padding: '4px 10px' }}>تخصیص‌شده</span>
+                      <button type="button" onClick={() => this.deleteAssignedDid({ did: x.did, label: x.did })} style={{ border: '1px solid #f5c2c0', background: '#fdeceb', color: '#b42318', padding: '6px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700 }}>حذف</button>
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای به این مستأجر تخصیص داده نشده است. از مدیر سامانه بخواهید DID اختصاص دهد.</div>
+              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز شماره‌ای تخصیص داده نشده. با دکمه بالا کد فعال‌سازی shsms را بچسبانید.</div>
             )}
           </div>
+
+          {(d.dids || []).length ? (
+            <div style={{ background: '#0B2545', color: '#fff', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>تماس آزمایشی ورودی</div>
+                <div style={{ fontSize: 12.5, color: '#9FB0C8', marginTop: 4, lineHeight: 1.9 }}>
+                  ۱) موبایل خود را وارد کنید ۲) یک کد کوتاه (مثلاً ۲۳) بگذارید ۳) «فعال‌سازی کد» را بزنید — بعد از داخلی خود فقط همان کد را بگیرید تا تماس مثل ورودی واقعی با CallerID شما روی DIDتان برود.
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#9FB0C8', fontWeight: 600 }}>
+                  شماره من (CallerID موبایل)
+                  <input
+                    value={s.testInCid || ''}
+                    onChange={e => this.setState({ testInCid: e.target.value })}
+                    placeholder="0912…"
+                    dir="ltr"
+                    style={{ border: '1px solid rgba(255,255,255,.25)', borderRadius: 10, padding: '9px 12px', background: 'rgba(255,255,255,.08)', fontSize: 13, outline: 'none', fontFamily: 'inherit', color: '#fff', textAlign: 'right' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#9FB0C8', fontWeight: 600 }}>
+                  DID مقصد (مسیر واقعی)
+                  <select
+                    value={s.testInDid || ((d.dids || [])[0] && (d.dids || [])[0].did) || ''}
+                    onChange={e => this.setState({ testInDid: e.target.value })}
+                    dir="ltr"
+                    style={{ border: '1px solid rgba(255,255,255,.25)', borderRadius: 10, padding: '9px 12px', background: 'rgba(255,255,255,.08)', fontSize: 13, outline: 'none', fontFamily: 'inherit', color: '#fff' }}
+                  >
+                    {(d.dids || []).map(x => <option key={x.did} value={x.did} style={{ color: '#0B2545' }}>{x.did}</option>)}
+                  </select>
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#9FB0C8', fontWeight: 600 }}>
+                  کد شماره‌گیری از داخلی
+                  <input
+                    value={s.testInCode || ''}
+                    onChange={e => this.setState({ testInCode: e.target.value })}
+                    placeholder="23"
+                    dir="ltr"
+                    style={{ border: '1px solid rgba(255,255,255,.25)', borderRadius: 10, padding: '9px 12px', background: 'rgba(255,255,255,.08)', fontSize: 18, fontWeight: 800, outline: 'none', fontFamily: 'inherit', color: '#fff', textAlign: 'center', letterSpacing: 2 }}
+                  />
+                </label>
+              </div>
+              {(s.testInDialCode || s.testInCode) ? (
+                <div style={{ background: 'rgba(14,124,123,.25)', border: '1px solid rgba(43,179,163,.45)', borderRadius: 12, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 12, color: '#9FB0C8', marginBottom: 4 }}>از داخلی خود این را بگیرید:</div>
+                  <div dir="ltr" style={{ fontSize: 28, fontWeight: 800, letterSpacing: 3 }}>{s.testInDialCode || s.testInCode || '23'}</div>
+                  <div style={{ fontSize: 11.5, color: '#9FB0C8', marginTop: 6, lineHeight: 1.8 }}>
+                    جایگزین: <b dir="ltr">{s.testInStarCode || ('*88' + (s.testInDid || ((d.dids || [])[0] && (d.dids || [])[0].did) || '…'))}</b>
+                    {' '}· فقط برای داخلی شما؛ دیگران با گرفتن همین رقم مسیر عادی دارند.
+                  </div>
+                </div>
+              ) : null}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#C7D6EA', cursor: 'pointer' }}>
+                <input type="checkbox" checked={!!s.testInHear} onChange={e => this.setState({ testInHear: e.target.checked })} />
+                دکمه پنل: اول داخلی من زنگ بخورد تا خودم مسیر را بشنوم
+              </label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={!!s.testInBusy}
+                  onClick={() => this.saveTestInboundSetup()}
+                  style={{ border: 'none', background: 'linear-gradient(135deg,#0E7C7B,#2BB3A3)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: s.testInBusy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13 }}
+                >
+                  {s.testInBusy ? 'در حال ذخیره…' : 'فعال‌سازی کد (بعد فقط همین کد را بگیرید)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!s.testInBusy}
+                  onClick={() => this.runSimulateInbound()}
+                  style={{ border: '1px solid rgba(255,255,255,.35)', background: 'rgba(255,255,255,.08)', color: '#fff', padding: '10px 14px', borderRadius: 12, cursor: s.testInBusy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 13 }}
+                >
+                  برقراری از پنل (بدون گوشی)
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: '#7A889C', lineHeight: 1.8 }}>
+                نیاز به داخلی روی کاربر دارید. گرفتن فقط DID واقعی از داخلی، تماس ورودی شبیه‌سازی نمی‌کند — باید کد کوتاه فعال‌شده یا <b dir="ltr">*88</b>+DID باشد.
+              </div>
+            </div>
+          ) : null}
 
           <div style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, padding: 18 }}>
             <div style={{ fontWeight: 800, marginBottom: 10 }}>قابلیت‌های فعال</div>
@@ -3719,10 +5115,10 @@ class LiveApp extends React.Component {
             </div>
           </div>
 
-          <div style={{ background: '#fff', border: '1px solid ' + (st.full ? '#f5c2c0' : '#E3E8EF'), borderRadius: 16, padding: 18 }}>
+          <div style={{ background: '#fff', border: '1px solid ' + (st.full || pct >= 90 ? '#f5c2c0' : pct >= 80 ? '#f5d0a8' : '#E3E8EF'), borderRadius: 16, padding: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
               <div style={{ fontWeight: 800 }}>فضای ذخیره‌سازی</div>
-              <div style={{ fontSize: 13, color: '#5B6B82' }}>{fmtB(st.usedBytes)} از {fmtB(st.quotaBytes)} · آزاد {fmtB(st.freeBytes)}</div>
+              <div style={{ fontSize: 13, color: '#5B6B82' }}>{fmtB(st.usedBytes)} از {fmtB(st.quotaBytes)} · آزاد {fmtB(st.freeBytes)} · {fa(pct)}٪</div>
             </div>
             <div style={{ marginTop: 12, height: 12, background: '#F3F5F8', borderRadius: 999, overflow: 'hidden' }}>
               <div style={{ width: pct + '%', height: '100%', background: barColor, transition: 'width .4s ease' }} />
@@ -3731,17 +5127,173 @@ class LiveApp extends React.Component {
               ضبط مکالمات: {fmtB(st.recordingsBytes)} ({fa(st.recordingFiles || 0)} فایل) · فایل‌های صوتی: {fmtB(st.soundsBytes)} ({fa(st.soundFiles || 0)} فایل)
               · پیش‌فرض سهمیه ۲ گیگابایت
             </div>
+            {pct >= 80 && !st.full && (
+              <div style={{ marginTop: 12, background: pct >= 90 ? '#fdeceb' : '#fff7ed', border: '1px solid ' + (pct >= 90 ? '#f5c2c0' : '#f5d0a8'), borderRadius: 12, padding: '10px 12px', color: pct >= 90 ? '#b42318' : '#b54708', fontSize: 13, fontWeight: 700 }}>
+                {pct >= 90
+                  ? 'هشدار جدی: بیش از ۹۰٪ فضای ذخیره‌سازی پر شده است. همین حالا بستهٔ فضای بیشتر بخرید تا ضبط‌های جدید از دست نرود.'
+                  : 'هشدار: حدود ۸۰٪ یا بیشتر از فضای ذخیره‌سازی شما پر شده است. قبل از پر شدن کامل، بستهٔ فضای بیشتر بخرید.'}
+              </div>
+            )}
             {st.full && (
-              <div style={{ marginTop: 12, background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 12, padding: '10px 12px', color: '#b42318', fontSize: 13, fontWeight: 600 }}>
+              <div style={{ marginTop: 12, background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 12, padding: '10px 12px', color: '#b42318', fontSize: 13, fontWeight: 700 }}>
                 فضای شما پر است. برای بارگذاری صوت یا نگه‌داشتن ضبط جدید باید فضای بیشتری بخرید.
               </div>
             )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-              <button type="button" onClick={() => buy(true)} style={{ border: 'none', background: 'linear-gradient(135deg,#0A5C5B,#1D4E89)', color: '#fff', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>خرید ۱ گیگابایت (شبیه‌ساز ✓)</button>
-              <button type="button" onClick={() => buy(false)} style={{ border: '1px solid #E3E8EF', background: '#fff', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>پرداخت ناموفق</button>
-            </div>
+            <div style={{ marginTop: 16, fontWeight: 800, fontSize: 14 }}>خرید فضای بیشتر از بسته‌های دیلر</div>
+            <div style={{ fontSize: 12, color: '#7A889C', marginTop: 4, marginBottom: 10, lineHeight: 1.8 }}>قیمت‌ها را دیلر تعریف کرده است. پرداخت فعلاً شبیه‌ساز است.</div>
+            {packages.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {packages.map(pkg => (
+                  <div key={pkg.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', background: '#F7FBF9', border: '1px solid #C7E6E3', borderRadius: 14, padding: '12px 14px' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 15 }}>{pkg.title || (fa(pkg.gb) + ' گیگابایت')}</div>
+                      <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 2 }}>
+                        {fa(pkg.gb)} گیگابایت · {fa((Number(pkg.priceToman) || 0).toLocaleString('en-US'))} تومان
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" onClick={() => buy(pkg, true)} style={{ border: 'none', background: 'linear-gradient(135deg,#0A5C5B,#1D4E89)', color: '#fff', padding: '9px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>خرید (شبیه‌ساز ✓)</button>
+                      <button type="button" onClick={() => buy(pkg, false)} style={{ border: '1px solid #E3E8EF', background: '#fff', padding: '9px 12px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5 }}>پرداخت ناموفق</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ color: '#7A889C', fontSize: 13, lineHeight: 1.8 }}>هنوز بسته‌ای توسط دیلر تعریف نشده است. با مدیر سامانه تماس بگیرید.</div>
+            )}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  renderStoragePackagesPage() {
+    const s = this.state;
+    const form = s.storagePkgsForm;
+    const fa = n => String(n ?? '').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
+    const inp = { padding: 9, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit' };
+    const setRow = (i, patch) => {
+      const next = (form || []).map((row, idx) => idx === i ? { ...row, ...patch } : row);
+      this.setState({ storagePkgsForm: next });
+    };
+    const addRow = () => {
+      const n = (form || []).length + 1;
+      this.setState({
+        storagePkgsForm: [...(form || []), {
+          id: 'pkg-' + Date.now().toString(36).slice(-5),
+          title: '',
+          gb: '1',
+          priceToman: '100000',
+          active: true,
+          sort: String(n * 10),
+        }],
+      });
+    };
+    const removeRow = (i) => this.setState({ storagePkgsForm: (form || []).filter((_, idx) => idx !== i) });
+    const save = async () => {
+      try {
+        const packages = (form || []).map((row, i) => ({
+          id: String(row.id || '').trim() || ('pkg-' + (i + 1)),
+          title: String(row.title || '').trim() || ((row.gb || '1') + ' گیگابایت'),
+          gb: Math.max(1, Math.floor(Number(row.gb) || 1)),
+          priceToman: Math.max(0, Math.floor(Number(String(row.priceToman || '').replace(/\D/g, '')) || 0)),
+          active: row.active !== false,
+          sort: Math.max(0, Math.floor(Number(row.sort) || ((i + 1) * 10))),
+        }));
+        const r = await api('/tenants/storage-packages', { packages }, 'PUT');
+        this.toast(r.message || 'ذخیره شد');
+        this.loadStoragePackages();
+      } catch (e) { this.toast(e.message); }
+    };
+    if (!form) return <div style={{ padding: 40, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}>در حال بارگذاری…</div>;
+    return (
+      <div style={{ minHeight: '100vh', background: 'radial-gradient(900px 420px at 100% -10%,rgba(43,179,163,.18),transparent 55%),radial-gradient(700px 380px at 0% 0%,rgba(29,78,137,.12),transparent 50%),#F3F6FA', padding: '20px 18px 48px', fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl', color: '#0B2545' }}>
+        <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <button type="button" onClick={() => this.setState({ page: 'settings' })} style={{ alignSelf: 'flex-start', border: '1px solid #E3E8EF', background: '#fff', borderRadius: 10, padding: '6px 12px', cursor: 'pointer', fontFamily: 'inherit', color: '#3A4A63' }}>← بازگشت به تنظیمات</button>
+          <section style={{ borderRadius: 24, background: 'linear-gradient(135deg,#0B2545 0%,#123A66 48%,#0D5C63 100%)', color: '#fff', padding: '26px 24px', boxShadow: '0 24px 50px -34px rgba(11,37,69,.65)' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#5FD0C2', marginBottom: 8 }}>دیلر · Neuron</div>
+            <h1 style={{ margin: 0, fontSize: 26, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800 }}>بسته‌های فضای ذخیره‌سازی</h1>
+            <p style={{ margin: '8px 0 0', fontSize: 13.5, color: '#C9D3E3', lineHeight: 1.8, maxWidth: 520 }}>
+              برای هر بسته حجم (گیگابایت) و قیمت تومان بگذارید. مستأجرها از «شماره‌های من» همان بسته‌ها را می‌خرند و سهمیهٔ ضبط/صوتشان افزایش می‌یابد.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+              <button type="button" onClick={addRow} style={{ border: 'none', background: '#fff', color: '#0B2545', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800 }}>افزودن بسته</button>
+              <button type="button" onClick={() => this.setState({ page: 'tenants' })} style={{ border: '1px solid rgba(255,255,255,.28)', background: 'rgba(255,255,255,.1)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 }}>مستأجرها</button>
+            </div>
+          </section>
+
+          {form.map((row, i) => (
+            <div key={row.id || i} style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ fontWeight: 800 }}>بسته {fa(i + 1)}</div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#5B6B82', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={row.active !== false} onChange={e => setRow(i, { active: e.target.checked })} />
+                  فعال برای فروش به مستأجر
+                </label>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+                <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>عنوان نمایشی
+                  <input value={row.title} onChange={e => setRow(i, { title: e.target.value })} placeholder="مثلاً ۵ گیگابایت" style={inp} />
+                </label>
+                <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>حجم (گیگابایت)
+                  <input value={row.gb} onChange={e => setRow(i, { gb: e.target.value.replace(/\D/g, '').slice(0, 3) })} dir="ltr" style={{ ...inp, textAlign: 'left' }} />
+                </label>
+                <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>قیمت (تومان)
+                  <input value={row.priceToman} onChange={e => setRow(i, { priceToman: e.target.value.replace(/\D/g, '') })} dir="ltr" style={{ ...inp, textAlign: 'left' }} />
+                </label>
+                <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>ترتیب نمایش
+                  <input value={row.sort} onChange={e => setRow(i, { sort: e.target.value.replace(/\D/g, '') })} dir="ltr" style={{ ...inp, textAlign: 'left' }} />
+                </label>
+                <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>شناسه داخلی
+                  <input value={row.id} onChange={e => setRow(i, { id: e.target.value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) })} dir="ltr" style={{ ...inp, textAlign: 'left' }} />
+                </label>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 12, color: '#7A889C' }}>
+                  پیش‌نمایش: <b>{row.title || (fa(row.gb || 1) + ' گیگابایت')}</b>
+                  {' · '}{fa(row.gb || 1)}GB · {fa((Number(row.priceToman) || 0).toLocaleString('en-US'))} تومان
+                </div>
+                <button type="button" onClick={() => removeRow(i)} disabled={form.length <= 1} style={{ border: '1px solid #f5c2c0', background: form.length <= 1 ? '#F7F9FC' : '#fdeceb', color: form.length <= 1 ? '#9AA6B8' : '#b42318', padding: '8px 12px', borderRadius: 10, cursor: form.length <= 1 ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 12.5 }}>حذف بسته</button>
+              </div>
+            </div>
+          ))}
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', position: 'sticky', bottom: 12 }}>
+            <button type="button" onClick={save} style={{ border: 'none', background: 'linear-gradient(135deg,#0A5C5B,#1D4E89)', color: '#fff', padding: '12px 18px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800 }}>ذخیره بسته‌ها</button>
+            <button type="button" onClick={addRow} style={{ border: '1px solid #E3E8EF', background: '#fff', padding: '12px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 }}>بسته جدید</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  renderStorageWarnBanner() {
+    if (!ME.tenantId) return null;
+    const st = (this.tenantInfo && this.tenantInfo.storage) || (this.state.accountData && this.state.accountData.storage) || null;
+    if (!st) return null;
+    const pct = Math.min(100, Number(st.pct) || 0);
+    if (pct < 80 && !st.full) return null;
+    const fa = n => String(n ?? '').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
+    const critical = st.full || pct >= 90;
+    const goAccount = () => this.setState({ page: 'account', voipOpen: false, repOpen: false, aiOpen: false });
+    return (
+      <div dir="rtl" style={{
+        position: 'sticky', top: ME.impersonating ? 48 : 0, zIndex: 75,
+        background: critical ? 'linear-gradient(90deg,#7F1D1D,#B42318)' : 'linear-gradient(90deg,#9A3412,#B54708)',
+        color: '#fff', padding: '11px 18px',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+        boxShadow: '0 10px 24px -16px rgba(0,0,0,.55)', fontFamily: "'IRANSansX',Tahoma,sans-serif",
+      }}>
+        <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.7 }}>
+          {st.full
+            ? 'فضای ذخیره‌سازی پر است — ضبط و بارگذاری صوت جدید متوقف می‌شود تا فضای بیشتری بخرید.'
+            : critical
+              ? `هشدار جدی فضای ذخیره‌سازی: ${fa(pct)}٪ پر شده (≥۹۰٪). همین حالا بستهٔ فضا بخرید.`
+              : `هشدار فضای ذخیره‌سازی: ${fa(pct)}٪ پر شده (≥۸۰٪). قبل از پر شدن کامل، فضای بیشتر بخرید.`}
+        </div>
+        <button type="button" onClick={goAccount} style={{ border: 'none', background: '#fff', color: critical ? '#7F1D1D' : '#9A3412', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>
+          خرید فضا
+        </button>
       </div>
     );
   }
@@ -3764,15 +5316,20 @@ class LiveApp extends React.Component {
   render() {
     const body = (this.state.page === 'tenants' && CAN('tenants'))
       ? this.renderTenantsPage()
-      : (this.state.page === 'dids' && CAN('tenants'))
-        ? this.renderDidInventoryPage()
-        : (this.state.page === 'account' && ME.tenantId)
-          ? this.renderAccountPage()
-          : <AppView vm={this.renderVals()} />;
+      : (this.state.page === 'storagePkgs' && CAN('tenants'))
+        ? this.renderStoragePackagesPage()
+        : (this.state.page === 'dids' && CAN('tenants'))
+          ? this.renderDidInventoryPage()
+          : (this.state.page === 'account' && ME.tenantId)
+            ? this.renderAccountPage()
+            : <AppView vm={this.renderVals()} />;
     return (
       <>
         {this.renderImpersonationBar()}
+        {this.renderStorageWarnBanner()}
         {body}
+        {this.renderShsmsActModal()}
+        {this.renderTrunkOnboarding()}
       </>
     );
   }
@@ -3880,27 +5437,81 @@ const R0={from:MONTH_START,to:TODAY,group:'operator',op:'all',dir:'all',st:'all'
 
 export default class App extends LiveApp {
  calls=[];
- state={page:'calls',pid:null,pos:0,paused:true,speed:1,cTab:'all',routes:ROUTES0,selRoute:'r1',testDid:'02188001234',testCid:'09121112233',tgroups:TG0,holidays:HOL0,tconds:TC0,hDate:TODAY,hName:'',rgroups:RG0,rgIn:{},fmes:FM0,selFm:'210',fmIn:'',blist:BL0,bset:{anon:true,action:'hang',sound:'s4'},bf:{num:'',reason:'spam',note:''},bq:'',bulk:'',fileKey:null,prevPage:'calls',call:null,toast:null,recPlay:null,noteRef:'none',doneAt:{},exts:EXT0,trunks:TR0,vqs:QU0,ivrs:IVR0,snds:SND0,form:null,xq:'',selIvr:'i1',sndCat:'all',sndPlay:null,trTest:{},voipOpen:false,repOpen:false,aiOpen:false,cQ:'',cPage:0,cF:{...CF0},vQ:'',vDate:'all',notes:{},noteText:'',f:{...F0},ibLimit:20,vTab:'all',vSel:null,follow:{},r:{...R0},sOp:'all',aiCat:'all',aiSent:'all'};
+ state={page:'calls',pid:null,pos:0,paused:true,speed:1,cTab:'all',routes:ROUTES0,selRoute:'r1',testDid:'02188001234',testCid:'09121112233',tgroups:TG0,holidays:HOL0,tconds:TC0,hDate:TODAY,hName:'',rgroups:RG0,rgIn:{},fmes:FM0,selFm:'210',fmIn:'',blist:BL0,bset:{anon:true,action:'hang',sound:'s4'},bf:{num:'',reason:'spam',note:''},bq:'',bulk:'',fileKey:null,prevPage:'calls',call:null,toast:null,recPlay:null,noteRef:'none',doneAt:{},exts:EXT0,trunks:TR0,vqs:QU0,ivrs:IVR0,snds:SND0,form:null,xq:'',selIvr:'i1',sndCat:'all',sndPlay:null,trTest:{},voipOpen:false,repOpen:false,aiOpen:false,mOpen:false,bkgFocusTab:'ready',cQ:'',cPage:0,cF:{...CF0},vQ:'',vDate:'all',notes:{},noteText:'',f:{...F0},ibLimit:20,vTab:'all',vSel:null,follow:{},r:{...R0},sOp:'all',aiCat:'all',aiSent:'all'};
  componentDidMount(){this.init();}
  componentWillUnmount(){this.teardown();}
+ parseRouteHash(){
+  try{
+    const raw=(typeof location!=='undefined'&&location.hash||'').replace(/^#\/?/,'').trim();
+    if(!raw)return null;
+    const [page,...rest]=raw.split('/').filter(Boolean);
+    return page?{page,tab:rest[0]||''}:null;
+  }catch(e){return null;}
+ }
+ routeHashFor(page,tab){
+  if(!page)return '#calls';
+  if(page==='vbook')return '#vbook/'+(tab||'ready');
+  return '#'+page;
+ }
+ applyRouteFromHash(){
+  const parsed=this.parseRouteHash();
+  if(!parsed||!parsed.page)return;
+  const pages=new Set([...Object.keys(PAGE_SECTION),'settings','account','billing']);
+  if(!pages.has(parsed.page)||!canPage(parsed.page))return;
+  const VBOOK_TABS=new Set(['ready','dests','sections','offices','physicians','graph','ivrs']);
+  const patch={page:parsed.page,mOpen:false,voipOpen:false,repOpen:false,aiOpen:false};
+  if(parsed.page==='vbook'&&parsed.tab&&VBOOK_TABS.has(parsed.tab)){
+    patch.bkgFocusTab=parsed.tab;
+    patch.bkgFocusNonce=Date.now();
+  }
+  const s=this.state;
+  if(s.page===patch.page&&(parsed.page!=='vbook'||s.bkgFocusTab===(patch.bkgFocusTab||s.bkgFocusTab)))return;
+  this._hashApplying=true;
+  this.setState(patch,()=>{this._hashApplying=false;});
+ }
+ syncHashToLocation(){
+  if(this._hashApplying)return;
+  try{
+    const s=this.state;
+    const next=this.routeHashFor(s.page,s.page==='vbook'?(s.bkgFocusTab||'ready'):'');
+    if(typeof location!=='undefined'&&location.hash!==next)history.replaceState(null,'',next);
+  }catch(e){/* ignore */}
+ }
  play(id){this.playCall(id);}
+ bookDestRows(s){
+  // Prefer persisted settings (what AGI/IVR will use). [] is truthy — never let an empty form array hide saved destinations.
+  const fromData = s.bkgData && s.bkgData.settings && s.bkgData.settings.doctors;
+  const fromForm = s.bkgForm && s.bkgForm.doctors;
+  if (Array.isArray(fromData) && fromData.length) return fromData;
+  if (Array.isArray(fromForm) && fromForm.length) return fromForm;
+  return Array.isArray(fromData) ? fromData : (Array.isArray(fromForm) ? fromForm : []);
+ }
+ extDestRows(s){
+  return (s.exts || []).map(e => ({ id: 'e:' + e.n, n: e.n, name: e.name, label: 'داخلی ' + e.n + ' – ' + e.name }));
+ }
  mkDests(s){
-  // book/booktrack must be listed so IVR keys with dest=book show the real label (not «—»)
-  // and can be changed; missing them left key 2 stuck on نوبت‌دهی مرکزی while the panel looked empty.
+  // Labels for any dest id (including book:<named> / e:<n>). Flat IVR lists exclude named books + extensions — see IvrDestPicker.
+  const bookDests = this.bookDestRows(s);
+  const extDests = this.extDestRows(s);
   return [
     ...s.vqs.map(q=>({id:'q:'+q.id,label:'صف '+q.name+' ('+q.num+')'})),
     ...s.rgroups.map(g=>({id:'rg:'+g.id,label:'گروه زنگ '+g.name+' ('+g.num+')'})),
     ...s.ivrs.map(i=>({id:'ivr:'+i.id,label:'IVR: '+i.name})),
     ...s.tconds.map(t=>({id:'tc:'+t.id,label:'شرط زمانی: '+t.name})),
-    ...s.exts.map(e=>({id:'e:'+e.n,label:'داخلی '+e.n+' – '+e.name})),
+    ...extDests.map(d=>({id:d.id,label:d.label})),
     ...s.snds.map(x=>({id:'ann:'+x.id,label:'پخش پیام «'+x.name+'» و قطع'})),
-    {id:'book',label:'نوبت‌دهی تلفنی (ثبت نوبت)'},
+    ...bookDests.map(d=>({id:'book:'+d.id,label:'اتصال به نوبت‌دهی: '+(d.name||d.id)})),
+    {id:'book',label:'نوبت‌دهی تلفنی (شناسه‌های پیش‌فرض)'},
     {id:'booktrack',label:'پیگیری نوبت'},
     {id:'vm',label:'صندوق پیام صوتی'},
     {id:'busy',label:'بوق اشغال'},
     {id:'hang',label:'قطع تماس'},
   ];
 }
+ /** Flat destination list for ordinary selects — no named book:<id> / e:<n> (those go in the two-step picker). */
+ mkGeneralDests(s){
+  return this.mkDests(s).filter(d => d.id !== 'book' && !String(d.id).startsWith('book:') && !String(d.id).startsWith('e:'));
+ }
  toggleBl(num){const has=this.state.blist.some(b=>b.num===num);this.setState(st=>({blist:has?st.blist.filter(b=>b.num!==num):[{num,reason:'other',note:'افزوده‌شده از پرونده بیمار',date:TODAY,by:ME.name,hits:0,today:0,last:'—'},...st.blist]}));this.toast(has?'شماره از لیست سیاه حذف شد':'شماره به لیست سیاه اضافه شد');}
  tcState(s,t){const g=s.tgroups.find(x=>x.id===t.group);const d=new Date();const wd=jWeekday(d);const hm=pad(d.getHours())+':'+pad(d.getMinutes());const hol=t.useHol&&s.holidays.some(x=>x.date===TODAY);let inR=!!g&&g.ranges.some(r=>r.days.includes(wd)&&hm>=r.from&&hm<r.to);if(hol)inR=false;if(t.ovr==='open')inR=true;if(t.ovr==='closed')inR=false;return {inR,hol};}
  voip2(s){
@@ -3923,7 +5534,12 @@ export default class App extends LiveApp {
   const rt=s.routes.find(r=>r.id===s.selRoute)||s.routes[0];
   const ur=(k,v)=>upd('routes',l=>l.map(x=>x.id===rt.id?{...x,[k]:v}:x));
   const SCL=['همه تماس‌ها (پیش‌فرض)','فقط CallerID','فقط DID','DID + CallerID'];
+  const deskCode='*88'+dg(s.testDid||'');
   const vr={testDid:s.testDid,testCid:s.testCid,setTestDid:e=>set({testDid:V(e)}),setTestCid:e=>set({testCid:V(e)}),steps,dests,sounds,recOpts,
+   deskCode,deskHint:dg(s.testDid)?'از داخلی: '+deskCode+' (CallerID ذخیره‌شده یا شماره داخلی)':'از داخلی *88 + DID',
+   canLive:CAN('vroute','edit')||CAN('calls','edit')||!!ME.tenantId,
+   liveBusy:!!s.testInBusy,hear:!!s.testInHear,togHear:()=>set({testInHear:!s.testInHear}),
+   runLive:()=>this.runSimulateInbound(true),
    langs:[{id:'fa',label:'فارسی'},{id:'en',label:'English'},{id:'ar',label:'العربية'}],
    rows:[...s.routes].sort((a,b)=>score(b)-score(a)||a.prio-b.prio).map(r=>({...r,didText:r.did||'هر شماره',cidText:r.cid||'هر تماس‌گیرنده',destLabel:dl(r.dest),typeLabel:SCL[score(r)],select:()=>set({selRoute:r.id}),...selS(rt&&rt.id===r.id),onT:tg(r.on),tog:()=>upd('routes',l=>l.map(x=>x.id===r.id?{...x,on:!x.on}:x)),op:r.on?1:.55})),
    add:()=>{const id='r'+Date.now();upd('routes',l=>[...l,{id,name:'مسیر جدید',did:'',cid:'',dest:'ivr:i1',prio:l.length+1,prefix:'',moh:'s2',rec:'dontcare',alert:'',lang:'fa',fax:false,on:true}]);set({selRoute:id});},
@@ -4046,12 +5662,81 @@ export default class App extends LiveApp {
       togRec:()=>upd('exts',l=>l.map(x=>x.n===e.n?{...x,rec:!x.rec}:x)),togVm:()=>upd('exts',l=>l.map(x=>x.n===e.n?{...x,vm:!x.vm}:x)),del:()=>upd('exts',l=>l.filter(x=>x.n!==e.n))};
    })};
 
-  const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
-   save:()=>{if(!fm.name)return;upd('trunks',l=>[...l,{id:'t'+Date.now(),name:fm.name,prov:fm.prov||'—',type:'SIP',host:fm.host||'—',did:fm.did||'—',used:0,ch:+fm.ch||8,codec:fm.codec||'ulaw,alaw',user:fm.user||'',pass:fm.pass||'',dtmf:fm.dtmf||'rfc4733',on:true,reg:false}]);set({form:null});},
-   kpis:[{label:'ترانک فعال',value:s.trunks.filter(t=>t.on).length+' از '+s.trunks.length},{label:'کانال در حال استفاده',value:s.trunks.reduce((a,t)=>a+(t.on?t.used:0),0)},{label:'ظرفیت کل کانال',value:s.trunks.reduce((a,t)=>a+(t.on?t.ch:0),0)}],
-   cards:s.trunks.map(t=>({...t,stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
-    tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),del:()=>upd('trunks',l=>l.filter(x=>x.id!==t.id)),testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],
-    test:()=>this.testTrunk(t)}))};
+  const isShsmsName=n=>String(n||'').trim().toLowerCase()==='shsms';
+  const formIsShsms=fm.kind==='trunk'&&isShsmsName(fm.name);
+  const needTenantPick=false; // add-number is always code-only; tenant is implied (or set by admin card/modal)
+  const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
+  const tenantDidList=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
+  const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
+   isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
+   showShsmsActivate:formIsShsms&&!!ME.tenantId,
+   formTitle:formIsShsms?'ترانک shsms · فعال‌سازی شماره':'ترانک جدید',
+   saveLabel:formIsShsms?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):'ذخیره',
+   actHint:formIsShsms&&ME.tenantId?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره به حساب شما افزوده شود.':'',
+   actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
+   setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
+   tenants:[],
+   add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
+   addShsms:()=>{
+     const exists=(s.trunks||[]).some(t=>t.id==='tshsms'||isShsmsName(t.name));
+     if(exists){
+       if(ME.tenantId){this.openShsmsActModal({tenantId:ME.tenantId,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''});return;}
+       this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;
+     }
+     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:defaultActTenant});
+   },
+   save:async()=>{
+     if(!fm.name)return;
+     if(formIsShsms){
+       const code=String(s.shsmsActCode||'').trim();
+       if(code){this.activateShsmsNumber({code,tenantId:defaultActTenant||ME.tenantId,trunkId:'tshsms'});return;}
+       try{
+         const r=await api('/trunks/shsms/ensure',{});
+         if(r.trunks)this.applyRemote({trunks:r.trunks});
+         set({form:null});this.toast('ترانک shsms ذخیره شد؛ کد فعال‌سازی را روی کارت بچسبانید یا «افزودن شماره» را بزنید');
+       }catch(e){this.toast(e.message||'ذخیره ترانک shsms ناموفق بود');}
+       return;
+     }
+     upd('trunks',l=>[...l,{id:'t'+Date.now(),name:fm.name,prov:fm.prov||'—',type:'SIP',host:fm.host||'—',did:fm.did||'—',used:0,ch:+fm.ch||8,codec:fm.codec||'ulaw,alaw',user:fm.user||'',pass:fm.pass||'',dtmf:fm.dtmf||'rfc4733',on:true,reg:false}]);
+     set({form:null});
+   },
+   kpis:(()=>{const visible=ME.tenantId?s.trunks.filter(t=>!this.isEmptyShsmsPlaceholder(t)||tenantDidList.length>0):s.trunks;return[{label:'ترانک فعال',value:visible.filter(t=>t.on).length+' از '+visible.length},{label:'کانال در حال استفاده',value:visible.reduce((a,t)=>a+(t.on?(t.used||0):0),0)},{label:'ظرفیت کل کانال',value:visible.reduce((a,t)=>a+(t.on?(+t.ch||0):0),0)}];})(),
+   cards:s.trunks.filter(t=>{
+     if(!ME.tenantId)return true;
+     // Hide leftover empty shsms placeholders when this tenant has no numbers.
+     if(this.isEmptyShsmsPlaceholder(t)&&tenantDidList.length===0)return false;
+     return true;
+   }).map(t=>{
+     const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
+     const activated=Array.isArray(t.activated)?t.activated:[];
+     const didSource=ME.tenantId
+       ? tenantDidList.map(d=>({did:d.did||d})).filter(x=>x.did)
+       : activated.map(a=>({did:a.did})).filter(x=>x.did);
+     const showShsmsActivate=!!(shsms&&ME.tenantId);
+     const emptyShsms=shsms&&this.isEmptyShsmsPlaceholder(t)&&didSource.length===0;
+     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick:false,showShsmsActivate,
+      stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:emptyShsms?{label:'فعال‌نشده',fg:'#8a5a00',bg:'#fbf1dc'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
+      w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
+      tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),
+      del:()=>{if(!confirm('ترانک «'+(t.name||t.id)+'» حذف شود؟'))return;upd('trunks',l=>l.filter(x=>x.id!==t.id));},
+      testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],test:()=>this.testTrunk(t),
+      actCode:(s.trActCode&&s.trActCode[t.id])||'',
+      setActCode:e=>set({trActCode:{...(s.trActCode||{}),[t.id]:e.target.value}}),
+      actTenant:defaultActTenant,
+      setActTenant:e=>set({shsmsActTenant:e.target.value}),
+      actBusyLabel:s.shsmsActBusy?'در حال تأیید…':'تأیید کد و افزودن شماره',
+      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:ME.tenantId||defaultActTenant,trunkId:t.id}),
+      openAddNumber:()=>this.openShsmsActModal({tenantId:ME.tenantId||defaultActTenant,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''}),
+      hasActivated:didSource.length>0,
+      activatedText:didSource.map(x=>x.did).slice(0,5).join(' · ')||'—',
+      showAttachedOnly:false,
+      hasDidRows:shsms&&didSource.length>0,
+      didRows:shsms?didSource.map(x=>({
+        did:x.did,
+        del:()=>this.deleteAssignedDid({did:x.did,tenantId:ME.tenantId||undefined,label:x.did}),
+      })):[],
+     };
+   })};
   const vq={formOpen:fm.kind==='queue',f:fm,set:setFm,cancel,strats:Object.keys(STRAT).map(k=>({id:k,label:STRAT[k]})),sounds:sndOpts,dests:this.mkDests(s),
    add:openF('queue',{name:'',num:String(Math.max(499,...s.vqs.map(q=>+q.num))+1),strat:'ringall'}),
    save:()=>{if(!fm.name)return;upd('vqs',l=>[...l,{id:'q'+Date.now(),name:fm.name,num:fm.num,strat:fm.strat,members:[],maxWait:120,moh:'s2',waiting:0,sla:100}]);set({form:null});},
@@ -4059,14 +5744,49 @@ export default class App extends LiveApp {
     chips:s.exts.map(e=>{const on=q.members.includes(e.n);return {n:e.n,name:e.name,bg:on?'#2E2F31':'#fff',fg:on?'#fff':'#55585c',bd:on?'#2E2F31':'#e1e3dc',dot:(EXST[e.st]||EXST.offline).dot,toggle:()=>u('members',on?q.members.filter(x=>x!==e.n):[...q.members,e.n])}}),
     del:()=>upd('vqs',l=>l.filter(x=>x.id!==q.id))}})};
   const dests=this.mkDests(s);
-  const dl=id=>(dests.find(d=>d.id===id)||{label:'—'}).label;
+  const generalDests=this.mkGeneralDests(s);
+  const bookRows=this.bookDestRows(s);
+  const extRows=this.extDestRows(s);
+  const dl=id=>{
+    if(id==='book')return 'اتصال به نوبت‌دهی (شناسه‌های پیش‌فرض)';
+    if(id&&String(id).startsWith('book:')){
+      const bid=String(id).slice(5);
+      const hit=bookRows.find(d=>d.id===bid);
+      return hit?'اتصال به نوبت‌دهی: '+(hit.name||bid):'اتصال به نوبت‌دهی';
+    }
+    if(id&&String(id).startsWith('e:')){
+      const hit=extRows.find(d=>d.id===id);
+      return hit?('اتصال به داخلی: '+(hit.label||hit.n)):'اتصال به داخلی';
+    }
+    return (dests.find(d=>d.id===id)||{label:'—'}).label;
+  };
   const iv=s.ivrs.find(i=>i.id===s.selIvr)||s.ivrs[0];
   const ui=(k,v)=>upd('ivrs',l=>l.map(x=>x.id===iv.id?{...x,[k]:v}:x));const KEYS='1234567890*#'.split('');
+  // Flat selects (timeout / invalid key): keep e:<n> choices; collapse named books to one «اتصال به نوبت‌دهی»
+  const ivrFlatDests=[{id:'book',label:'اتصال به نوبت‌دهی'},...extRows.map(d=>({id:d.id,label:d.label})),...generalDests];
   const vi={list:s.ivrs.map(i=>({...i,optCount:i.opts.length,select:()=>set({selIvr:i.id}),bg:iv&&i.id===iv.id?'#f3f8ea':'#fff',bd:iv&&i.id===iv.id?'#8DC63F':'#e7e8e3'})),
    add:()=>{const id='i'+Date.now();upd('ivrs',l=>[...l,{id,name:'منوی جدید',did:'—',greet:'s5',after:'s4',hours:'شنبه تا پنجشنبه · 09:00 تا 20:00',timeout:6,opts:[{k:'1',label:'پذیرش',dest:'q:q1'}]}]);set({selIvr:id});},
-   has:!!iv,sel:iv?{rep:1,tdest:'vm',idest:'vm',...iv}:{},dests,sounds:sndOpts,
+   has:!!iv,sel:iv?{rep:1,tdest:'vm',idest:'vm',...iv}:{},dests:ivrFlatDests,sounds:sndOpts,
    setName:e=>ui('name',e.target.value),setDid:e=>ui('did',e.target.value),setGreet:e=>ui('greet',e.target.value),setAfter:e=>ui('after',e.target.value),setHours:e=>ui('hours',e.target.value),setTo:e=>ui('timeout',Math.max(1,+e.target.value||1)),setRep:e=>ui('rep',Math.max(0,+e.target.value||0)),setTdest:e=>ui('tdest',e.target.value),setIdest:e=>ui('idest',e.target.value),setDdial:e=>ui('ddial',e.target.value==='1'),ddialV:iv&&iv.ddial?'1':'0',
-   opts:iv?iv.opts.map((o,idx)=>({...o,destLabel:dl(o.dest),setLabel:e=>ui('opts',iv.opts.map((x,j)=>j===idx?{...x,label:e.target.value}:x)),setDest:e=>ui('opts',iv.opts.map((x,j)=>j===idx?{...x,dest:e.target.value}:x)),del:()=>ui('opts',iv.opts.filter((x,j)=>j!==idx))})):[],
+   opts:iv?iv.opts.map((o,idx)=>{
+     const setDestVal=v=>ui('opts',iv.opts.map((x,j)=>j===idx?{...x,dest:v}:x));
+     return {
+       ...o,
+       destLabel:dl(o.dest),
+       setLabel:e=>ui('opts',iv.opts.map((x,j)=>j===idx?{...x,label:e.target.value}:x)),
+       setDest:e=>setDestVal(e.target.value),
+       destEl:(
+         <IvrDestPicker
+           value={o.dest}
+           generalDests={generalDests}
+           bookDests={bookRows}
+           extDests={extRows}
+           onChange={setDestVal}
+         />
+       ),
+       del:()=>ui('opts',iv.opts.filter((x,j)=>j!==idx)),
+     };
+   }):[],
    addOpt:()=>{const k=KEYS.find(k=>!iv.opts.some(o=>o.k===k));if(k)ui('opts',[...iv.opts,{k,label:'گزینه جدید',dest:'hang'}]);},
    greetName:iv?(s.snds.find(x=>x.id===iv.greet)||{name:'—'}).name:'',canDel:s.ivrs.length>1,del:()=>{upd('ivrs',l=>l.filter(x=>x.id!==iv.id));set({selIvr:null});}};
   const usedIn=x=>[...s.ivrs.filter(i=>i.greet===x.id||i.after===x.id).map(i=>'IVR '+i.name),...s.vqs.filter(q=>q.moh===x.id).map(q=>'صف '+q.name)];
@@ -4084,19 +5804,22 @@ export default class App extends LiveApp {
   const fol=c=>s.follow[c.id]||c.follow;
   const vms=C.filter(c=>c.st==='voicemail'&&this.deptOk(c,s));const AI=C.filter(c=>c.ai&&!c.ai.pending);
   // Mega-menu nav (AppView dropdowns): voipMenu / repMenu / aiMenu must be set for تنظیمات، گزارش‌ها، هوش مصنوعی to open.
-  const nv=(p,count)=>({go:()=>{this.setState({page:p,voipOpen:false,repOpen:false,aiOpen:false});window.scrollTo(0,0);},mfg:s.page===p?'#0E7C7B':'#7A889C',mbg:s.page===p?'#E3F2F1':'transparent',tbg:s.page===p?'#E3F2F1':'#fff',tbd:s.page===p?'#0E7C7B':'#E3E8EF',hasCount:!!count,bg:s.page===p?'#F3F5F8':'transparent',fg:s.page===p?'#0B2545':'#C9D3E3',count,cbg:s.page===p?'#0B2545':'rgba(255,255,255,.14)',cfg:s.page===p?'#FFFFFF':'#E6ECF5',ul:s.page===p?'#0E7C7B':'transparent',sfg:s.page===p?'#0B2545':'#5B6B82',sbg:s.page===p?'#E3F2F1':'transparent'});
+  // Mobile bottom bar «منو» uses nav.toggleM / nav.mOpen / nav.closeM (cc-mbar + cc-sheet).
+  const nv=(p,count)=>({go:()=>{this.setState({page:p,voipOpen:false,repOpen:false,aiOpen:false,mOpen:false});window.scrollTo(0,0);},mfg:s.page===p?'#0E7C7B':'#7A889C',mbg:s.page===p?'#E3F2F1':'transparent',tbg:s.page===p?'#E3F2F1':'#fff',tbd:s.page===p?'#0E7C7B':'#E3E8EF',hasCount:!!count,bg:s.page===p?'#F3F5F8':'transparent',fg:s.page===p?'#0B2545':'#C9D3E3',count,cbg:s.page===p?'#0B2545':'rgba(255,255,255,.14)',cfg:s.page===p?'#FFFFFF':'#E6ECF5',ul:s.page===p?'#0E7C7B':'transparent',sfg:s.page===p?'#0B2545':'#5B6B82',sbg:s.page===p?'#E3F2F1':'transparent'});
   const nav={calls:nv('calls',C.length),inbound:nv('inbound',C.filter(c=>c.dir==='in').length),voice:nv('voice',vms.filter(c=>fol(c)==='new').length),reports:nv('reports',''),survey:nv('survey',C.filter(c=>c.survey).length),ai:nv('ai',AI.length),vext:nv('vext',s.exts.length),vtrunk:nv('vtrunk',s.trunks.length),vqueue:nv('vqueue',s.vqs.length),vivr:nv('vivr',s.ivrs.length),vsound:nv('vsound',s.snds.length),vroute:nv('vroute',s.routes.length),vout:nv('vout',(s.oroutes||[]).length),vapi:nv('vapi',''),settings:nv('settings',''),users:nv('users',''),usage:nv('usage',''),sys:nv('sys',''),live:nv('live',(s.liveCalls||[]).length),days:nv('days',''),creports:nv('creports',''),bookings:nv('bookings',(s.bcData&&s.bcData.total&&s.bcData.total.todo)||''),breport:nv('breport',''),opconn:nv('opconn',''),bsurvey:nv('bsurvey',''),aiops:nv('aiops',''),vvm:nv('vvm',''),vsms:nv('vsms',''),refs:nv('refs',(s.refCount&&s.refCount.open)||''),aiconv:nv('aiconv',C.filter(c=>c.queue==='دستیار هوشمند').length),vbackup:nv('vbackup',(s.bk&&s.bk.items.filter(b=>b.status==='done').length)||''),vtime:nv('vtime',s.tconds.length),vring:nv('vring',s.rgroups.length),vfollow:nv('vfollow',Object.values(s.fmes||{}).filter(f=>f.on).length),vblack:nv('vblack',s.blist.length),vai:nv('vai',''),vagent:nv('vagent',''),vbook:nv('vbook',''),vcrm:nv('vcrm',''),vsurvey:nv('vsurvey',''),tenants:nv('tenants',''),billing:nv('billing',''),account:nv('account',''),unreached:nv('unreached','')};
-  const isV=['vext','vtrunk','vqueue','vivr','vsound','vroute','vout','vtime','vring','vfollow','vblack','vbackup'].includes(s.page);
-  nav.isVoip=isV;nav.voipMenu=!!s.voipOpen;nav.toggleVoip=()=>this.setState({voipOpen:!s.voipOpen,repOpen:false,aiOpen:false});nav.closeVoip=()=>this.setState({voipOpen:false});
-  nav.voipTabBg=isV||['sys','settings','vapi','vai','vsurvey','vcrm','vagent','vbook','users','usage','vvm','vsms','tenants','billing','account'].includes(s.page)?'#F3F5F8':(s.voipOpen?'rgba(255,255,255,.12)':'transparent');
+  const isV=['vext','vtrunk','vqueue','vivr','vbook','vsound','vroute','vout','vtime','vring','vfollow','vblack','vbackup'].includes(s.page);
+  nav.isVoip=isV;nav.voipMenu=!!s.voipOpen;nav.toggleVoip=()=>this.setState({voipOpen:!s.voipOpen,repOpen:false,aiOpen:false,mOpen:false});nav.closeVoip=()=>this.setState({voipOpen:false});
+  nav.voipTabBg=isV||['sys','settings','vapi','vai','vsurvey','vcrm','vagent','vbook','users','usage','vvm','vsms','tenants','storagePkgs','billing','account'].includes(s.page)?'#F3F5F8':(s.voipOpen?'rgba(255,255,255,.12)':'transparent');
   nav.voipTabFg=nav.voipTabBg==='#F3F5F8'?'#0B2545':'#C9D3E3';nav.voipChev=s.voipOpen?'rotate(180deg)':'none';
   const isR=['reports','days','creports','aiops','breport','opconn'].includes(s.page);
-  nav.isRep=isR;nav.repMenu=!!s.repOpen;nav.toggleRep=()=>this.setState({repOpen:!s.repOpen,voipOpen:false,aiOpen:false});nav.closeRep=()=>this.setState({repOpen:false});
+  nav.isRep=isR;nav.repMenu=!!s.repOpen;nav.toggleRep=()=>this.setState({repOpen:!s.repOpen,voipOpen:false,aiOpen:false,mOpen:false});nav.closeRep=()=>this.setState({repOpen:false});
   nav.repTabBg=isR?'#F3F5F8':(s.repOpen?'rgba(255,255,255,.12)':'transparent');nav.repTabFg=isR?'#0B2545':'#C9D3E3';nav.repChev=s.repOpen?'rotate(180deg)':'none';
   const isA=['ai','aiconv','bsurvey'].includes(s.page);
-  nav.aiMenu=!!s.aiOpen;nav.toggleAi=()=>this.setState({aiOpen:!s.aiOpen,repOpen:false,voipOpen:false});nav.closeAi=()=>this.setState({aiOpen:false});
+  nav.aiMenu=!!s.aiOpen;nav.toggleAi=()=>this.setState({aiOpen:!s.aiOpen,repOpen:false,voipOpen:false,mOpen:false});nav.closeAi=()=>this.setState({aiOpen:false});
   nav.aiTabBg=isA?'#F3F5F8':(s.aiOpen?'rgba(255,255,255,.12)':'transparent');nav.aiTabFg=isA?'#0B2545':'#C9D3E3';nav.aiChev=s.aiOpen?'rotate(180deg)':'none';
-  const is={};['calls','inbound','voice','reports','survey','ai','vext','vtrunk','vqueue','vivr','vsound','vroute','vtime','vring','vfollow','vblack','vout','unreached','vapi','billing','vbackup','settings','vai','vsurvey','vcrm','vagent','vbook','bookings','breport','bsurvey','aiconv','days','live','sys','usage','users','tenants','account','creports','vvm','vsms','refs','file','aiops','opconn'].forEach(p=>is[p]=s.page===p);
+  nav.mOpen=!!s.mOpen;nav.toggleM=()=>this.setState({mOpen:!s.mOpen,voipOpen:false,repOpen:false,aiOpen:false});nav.closeM=()=>this.setState({mOpen:false});
+  nav.moreFg=s.mOpen?'#0E7C7B':'#7A889C';nav.moreBg=s.mOpen?'#E3F2F1':'transparent';
+  const is={};['calls','inbound','voice','reports','survey','ai','vext','vtrunk','vqueue','vivr','vsound','vroute','vtime','vring','vfollow','vblack','vout','unreached','vapi','billing','vbackup','settings','vai','vsurvey','vcrm','vagent','vbook','bookings','breport','bsurvey','aiconv','days','live','sys','usage','users','tenants','storagePkgs','account','creports','vvm','vsms','refs','file','aiops','opconn'].forEach(p=>is[p]=s.page===p);
   // Defense-in-depth: trunk page body must not render for tenant/impersonation even if hash/page is forced.
   if (!CAN('vtrunk')) is.vtrunk = false;
   const qm=(c,q)=>!q||c.name.includes(q)||c.phoneRaw.includes(q.replace(/\s/g,''));
@@ -4241,6 +5964,6 @@ export default class App extends LiveApp {
    seek:e=>{const b=e.currentTarget.getBoundingClientRect();this.setState({pos:Math.min(1,Math.max(0,(b.right-e.clientX)/b.width))*(this.audDur||pc.dur)});},
    pct:s.pos/(this.audDur||pc.dur)*100+'%',posText:fmt(s.pos),durText:fmt((this.audDur||pc.dur)),speedText:s.speed+'x',cycleSpeed:()=>this.setState({speed:SP[(SP.indexOf(s.speed)+1)%SP.length]}),download:()=>this.download(pc)}:{show:false};
 
-  return {...this.voip(s),...this.voip2(s),...this.voipOut(s),...this.apiVals(s),...this.backupVals(s),...this.settingsVals(s),...this.aiSettingsVals(s),...this.surveyVals(s),...this.crmVals(s),...this.agentVals(s),...this.aiConvVals(s),...this.daysVals(s),...this.liveVals(s),...this.sysVals(s),...this.callViewVals(s),...this.usageVals(s),...this.canVals(s),...this.usersVals(s),...this.delVals(s),...this.dialVals(s),...this.creportsVals(s),...this.opconnVals(s),...this.vmboxVals(s),...this.popVals(s),...this.smsSettingsVals(s),...this.referModalVals(s),...this.refsVals(s),...this.refDetailVals(s),...this.fileExtraVals(s,fl.length>0),...this.voiceboxVals(s),pf,call,toast,nav:{...nav,unreached:nv('unreached',urV.navCount)},is,ur:urV,cl,ib,vm,rp,sv,ai,player,showAi,dates:[],hours:HOURS,ops,queues:s.vqs.map(q=>q.name),statuses,cats,me:this.meVals(),todayLong:jLong(new Date()),tenant:(()=>{const t=this.tenantInfo;if(!t||!ME.tenantId)return null;const dids=t.dids||[];return{...t,dids,didLabel:dids.map(x=>x.did||x).join(' · '),nameChip:t.name?' · '+t.name:'',goAccount:()=>this.setState({page:'account',voipOpen:false,repOpen:false,aiOpen:false})};})()};
+  return {...this.voip(s),...this.voip2(s),...this.voipOut(s),...this.apiVals(s),...this.backupVals(s),...this.settingsVals(s),...this.aiSettingsVals(s),...this.surveyVals(s),...this.crmVals(s),...this.agentVals(s),...this.bookingVals(s),...this.bookingCallsVals(s),...this.bookingDetailVals(s),...this.bookingReportVals(s),...this.bookingSurveysVals(s),...this.aiConvVals(s),...this.daysVals(s),...this.liveVals(s),...this.sysVals(s),...this.callViewVals(s),...this.usageVals(s),...this.canVals(s),...this.usersVals(s),...this.delVals(s),...this.dialVals(s),...this.creportsVals(s),...this.opconnVals(s),...this.vmboxVals(s),...this.popVals(s),...this.smsSettingsVals(s),...this.referModalVals(s),...this.refsVals(s),...this.refDetailVals(s),...this.fileExtraVals(s,fl.length>0),...this.voiceboxVals(s),pf,call,toast,nav:{...nav,unreached:nv('unreached',urV.navCount)},is,ur:urV,ubk:this.bookingUnreachedVals(s),cl,ib,vm,rp,sv,ai,player,showAi,dates:[],hours:HOURS,ops,queues:s.vqs.map(q=>q.name),statuses,cats,me:this.meVals(),todayLong:jLong(new Date()),tenant:(()=>{const t=this.tenantInfo;if(!t||!ME.tenantId)return null;const dids=t.dids||[];return{...t,dids,didLabel:dids.map(x=>x.did||x).join(' · '),nameChip:t.name?' · '+t.name:'',goAccount:()=>this.setState({page:'account',voipOpen:false,repOpen:false,aiOpen:false})};})()};
  }
 }

@@ -4,8 +4,15 @@ import * as net from 'net';
 import { describe, it } from 'node:test';
 import {
   Answer, BOOKING_DEFAULTS, BookingApiError, BookingApiLike, BookingSettings, FlowCtx, FlowState, FreeTimes, MSG, Tracked,
+  applyDoctorIds, bookingGraphLayout, bookingTripleStatus, cleanBookingGraph, doctorApiIds,
+  freshTenantBookingSettings, seedTenantBookingDefaults,
+  listBookingTriples, catalogItemComplete, mergeCatalogImport, parseRemoteCatalogItems, isRemoteDoctorUser,
   normalizeMobile, numberFa, parseDays, reminderCallFile, runBooking, runCancelNotice, runReminder, runTracking, sayCode, sayDate, sayMobile, stagesReached, stoppedAt, validNationalCode,
 } from '../booking';
+import {
+  LOCAL_VOIP_BASE, localCatalogDoctorsPayload, localCatalogPlacesPayload, localCatalogSectionsPayload,
+  localListDaysPayload, localizeBookingBaseUrl, stubUserIsDoctor,
+} from '../booking-local-voip';
 import { AgiChan, AgiHangup, startFastAgi } from '../fastagi';
 import { destTarget, generate } from '../asterisk/generator';
 
@@ -58,6 +65,57 @@ describe('validation', () => {
     } });
     assert.deepEqual(ft, { doctor: '4', settingId: '3', days: [[1793519460, 1793520000], [1793606400]] });
     assert.equal(parseDays({ doctor_selected: null, appointment_setting_id: null, empty_times: null }), null);
+  });
+  it('local on-Neuron VoIP stub list_days is parseable and rewrites off-box hosts', () => {
+    const ft = parseDays(localListDaysPayload('6', '1'));
+    assert.ok(ft);
+    assert.equal(ft!.doctor, '6');
+    assert.ok(ft!.days.length >= 1);
+    assert.ok(ft!.days[0].length >= 1);
+    assert.equal(localizeBookingBaseUrl('https://v2.selakteb.com/api/v1/voip'), LOCAL_VOIP_BASE);
+    assert.equal(localizeBookingBaseUrl('http://192.168.88.254:8084/api/v1/voip'), LOCAL_VOIP_BASE);
+    assert.equal(localizeBookingBaseUrl('https://app.mata-app.com/api/v1/voip'), LOCAL_VOIP_BASE);
+    assert.equal(localizeBookingBaseUrl(LOCAL_VOIP_BASE), LOCAL_VOIP_BASE);
+    assert.equal(BOOKING_DEFAULTS.baseUrl, LOCAL_VOIP_BASE);
+  });
+  it('fresh tenant booking has default URL and blank credentials', () => {
+    const s = freshTenantBookingSettings();
+    assert.equal(s.baseUrl, LOCAL_VOIP_BASE);
+    assert.equal(s.user, '');
+    assert.equal(s.pass, '');
+    assert.equal(s.enabled, false);
+    assert.deepEqual(s.doctors, []);
+    // Must not be a shared mutable reference to BOOKING_DEFAULTS arrays
+    s.doctors.push({ id: 'x', name: 'n', sectionId: 'a', officeId: 'b', doctorId: 'c' } as any);
+    assert.deepEqual(BOOKING_DEFAULTS.doctors, []);
+  });
+  it('seedTenantBookingDefaults writes once and skips overwrite without force', async () => {
+    const store = new Map<string, any>();
+    const db = {
+      tenantConfig: {
+        findUnique: async ({ where }: any) => {
+          const key = where.tenantId_key.tenantId + ':' + where.tenantId_key.key;
+          return store.has(key) ? { data: store.get(key) } : null;
+        },
+        upsert: async ({ where, create, update }: any) => {
+          const key = where.tenantId_key.tenantId + ':' + where.tenantId_key.key;
+          const next = store.has(key) ? update.data : create.data;
+          store.set(key, next);
+          return { data: next };
+        },
+      },
+    } as any;
+    const first = await seedTenantBookingDefaults(db, 'tenA', { byUserId: 'u1' });
+    assert.equal(first.baseUrl, LOCAL_VOIP_BASE);
+    assert.equal(first.user, '');
+    assert.equal(first.pass, '');
+    store.set('tenA:booking', { ...first, user: 'kept', pass: 'secret' });
+    const second = await seedTenantBookingDefaults(db, 'tenA');
+    assert.equal(second.user, 'kept');
+    assert.equal(second.pass, 'secret');
+    const forced = await seedTenantBookingDefaults(db, 'tenA', { force: true });
+    assert.equal(forced.user, '');
+    assert.equal(forced.pass, '');
   });
   it('writes a reminder call file for the booking system request', () => {
     const c = reminderCallFile({ mobile: '9121234567', time: '10:30', tracking_code: '85504499', appointment_id: 77 }, { ...BOOKING_DEFAULTS }, '982191090022');
@@ -113,7 +171,8 @@ function fakeApi(o: Partial<BookingApiLike> = {}) {
   return { api, calls };
 }
 
-const S = (o: Partial<BookingSettings> = {}): BookingSettings => ({ ...BOOKING_DEFAULTS, enabled: true, ...o });
+// Tests still exercise the treated prompt when enabled; production save forces askTreated off.
+const S = (o: Partial<BookingSettings> = {}): BookingSettings => ({ ...BOOKING_DEFAULTS, enabled: true, askTreated: true, ...o });
 const fresh = (): FlowState => ({ kind: 'none', result: 'hangup', offered: 0, steps: [] });
 const ctx = (ch: AgiChan, api: BookingApiLike, s = S(), st = fresh()): FlowCtx => ({ ch, s, api, st, dir: DIR, recDir: '/mon' });
 
@@ -130,7 +189,7 @@ describe('booking (key 2)', () => {
     assert.equal(c.st.survey, 5);
     assert.deepEqual(calls.store[0], ['09121234567', '4', T[0][1], '1111111111']);
     assert.deepEqual(ch.asked, [MSG.treated, MSG.chooseTime, MSG.chooseTime, MSG.codeMeli, MSG.mobileConfirm, MSG.survey]);
-    assert.ok(ch.heard.includes(MSG.firstVisit));
+    assert.ok(!ch.heard.includes(MSG.firstVisit));
     assert.ok(ch.heard.includes(MSG.mobileAuto));
     const yc = ch.heard.indexOf(MSG.yourCode);
     assert.deepEqual(ch.heard.slice(yc, yc + 9), [MSG.yourCode, ...sayCode('85504499'), MSG.forDay]);
@@ -401,13 +460,312 @@ describe('dialplan', () => {
     assert.match(e, /"\$\{BOOK_RESULT\}"="back"\]\?cc-ivr-main,s,1\)/);
     assert.match(e, /n\(fail\),Goto\(cc-queue-q1,s,1\)/);
     assert.match(e, /\[cc-book-call\]\nexten => remind,1,Answer\(\)/);
+    assert.match(e, /\[cc-book-pick\]\nexten => _\[A-Za-z0-9_-\]\.,1,Set\(__BOOK_DEST=\$\{EXTEN\}\)/);
+  });
+
+  it('maps named booking destinations book:<id> like custom_destination → AGI', () => {
+    const cfg = { ...base(), booking: { enabled: true, code: '*643', trackCode: '*644', fallback: 'q:q1' } };
+    assert.equal(destTarget('book', cfg), 'cc-book,s,1');
+    assert.equal(destTarget('book:doc_zamani', cfg), 'cc-book-pick,doc_zamani,1');
+    const e = ext({
+      ...cfg,
+      ivrs: [{ id: 'main', name: 'Main', opts: [{ k: '2', label: 'جراحی زمانی', dest: 'book:doc_zamani' }] }],
+    });
+    assert.match(e, /Goto\(cc-book-pick,doc_zamani,1\)/);
+  });
+
+  it('maps اتصال به داخلی (e:<n>) to cc-ext Dial bridge', () => {
+    const cfg = base();
+    assert.equal(destTarget('e:1001', cfg), 'cc-ext,1001,1');
+    assert.equal(destTarget('e:9999', cfg), 'cc-hang,s,1');
+    const e = ext({
+      ...cfg,
+      ivrs: [{ id: 'main', name: 'Main', opts: [{ k: '1', label: 'اتصال به داخلی', dest: 'e:1001' }] }],
+    });
+    assert.match(e, /exten => 1,1,NoOp\(اتصال به داخلی\)\n same => n,UserEvent\(CCEvent,Type: call\.ivr,[^\n]*\)\n same => n,Goto\(cc-ext,1001,1\)/);
+    assert.match(e, /\[cc-ext\][\s\S]*exten => 1001,1,[\s\S]*Dial\(PJSIP\/1001,/);
   });
 
   it('sends calls to the fallback while the line is off, and drops the codes', () => {
     const cfg = { ...base(), booking: { enabled: false, code: '*643', trackCode: '*644', fallback: 'vm' } };
     assert.equal(destTarget('book', cfg), 'cc-vm,s,1');
+    assert.equal(destTarget('book:doc_zamani', cfg), 'cc-vm,s,1');
     assert.equal(destTarget('booktrack', cfg), 'cc-vm,s,1');
     assert.doesNotMatch(ext(cfg), /exten => \*64[34]/);
     assert.equal(destTarget('book', { ...base(), booking: { enabled: false } }), 'cc-hang,s,1');
+  });
+});
+
+describe('per-tenant doctor / IVR graph', () => {
+  const sample = () => cleanBookingGraph({
+    sections: [{ id: 'sec1', label: 'جراحی', apiId: '1' }],
+    offices: [{ id: 'off1', label: 'مطب اصلی', apiId: '2' }],
+    physicians: [{ id: 'phy1', label: 'دکتر زمانی', apiId: '6' }],
+    doctors: [{ id: 'docZ', name: 'جراحی دکتر زمانی', sectionId: 'sec1', officeId: 'off1', doctorId: 'phy1' }],
+    bookingIvrs: [
+      { id: 'root', name: 'منوی اصلی نوبت', opts: [{ k: '1', label: 'زمانی', dest: 'doc:docZ' }, { k: '2', label: 'زیرمنو', dest: 'ivr:sub' }] },
+      { id: 'sub', name: 'زیرمنو', opts: [{ k: '1', label: 'زمانی', dest: 'doc:docZ' }] },
+    ],
+    rootIvrId: 'root',
+  });
+
+  it('keeps section / office / doctor ids on the doctor node', () => {
+    const g = sample();
+    assert.equal(g.offices[0].label, 'مطب اصلی');
+    assert.equal(g.physicians[0].apiId, '6');
+    assert.equal(g.doctors[0].doctorId, 'phy1');
+    assert.deepEqual(doctorApiIds({ ...BOOKING_DEFAULTS, ...g }, 'docZ'), { doctorId: '6', placeId: '2', kind: '1', name: 'جراحی دکتر زمانی' });
+    const s = applyDoctorIds({ ...BOOKING_DEFAULTS, ...g }, 'docZ');
+    assert.equal(s.doctorId, '6');
+    assert.equal(s.placeId, '2');
+    assert.equal(s.kind, '1');
+  });
+
+  it('builds an RTL graph layout with IVR→doctor edges', () => {
+    const lay = bookingGraphLayout({ ...BOOKING_DEFAULTS, ...sample() });
+    assert.equal(lay.rootIvrId, 'root');
+    assert.ok(lay.nodes.some(n => n.kind === 'ivr' && n.id === 'root'));
+    assert.ok(lay.nodes.some(n => n.kind === 'doc' && n.id === 'docZ' && n.officeLabel === 'مطب اصلی'));
+    assert.ok(lay.edges.some(e => e.from === 'root' && e.to === 'docZ' && e.key === '1'));
+    // IVRs sit on the right of doctors (RTL flow)
+    const ivr = lay.nodes.find(n => n.id === 'root');
+    const doc = lay.nodes.find(n => n.id === 'docZ');
+    assert.ok(ivr.x > doc.x);
+  });
+
+  it('isolates junk destinations and drops unknown refs', () => {
+    const g = cleanBookingGraph({
+      sections: [{ id: 'sec1', label: 'A', apiId: '9' }],
+      offices: [{ id: 'off1', label: 'مطب', apiId: '2' }],
+      physicians: [{ id: 'phy1', label: 'P', apiId: '6' }],
+      doctors: [{ id: 'd1', name: 'D', sectionId: 'sec1', officeId: 'off1', doctorId: 'phy1' }],
+      bookingIvrs: [{ id: 'i1', name: 'M', opts: [{ k: '1', dest: 'doc:missing' }, { k: '2', dest: 'doc:d1' }, { k: 'x', dest: 'doc:d1' }] }],
+      rootIvrId: 'nope',
+    });
+    assert.deepEqual(g.bookingIvrs[0].opts.map(o => o.dest), ['doc:d1']);
+    assert.equal(g.rootIvrId, 'i1');
+  });
+
+  it('keeps destinations when a stale save sends empty catalogs but still lists doctors', () => {
+    const cur = {
+      ...BOOKING_DEFAULTS,
+      ...sample(),
+    };
+    const g = cleanBookingGraph({
+      sections: [],
+      offices: [],
+      physicians: [],
+      doctors: cur.doctors,
+    }, cur);
+    assert.equal(g.sections.length, 1);
+    assert.equal(g.offices.length, 1);
+    assert.equal(g.physicians.length, 1);
+    assert.equal(g.doctors.length, 1);
+    assert.equal(g.doctors[0].id, 'docZ');
+  });
+
+  it('still clears catalogs when destinations are cleared too', () => {
+    const cur = { ...BOOKING_DEFAULTS, ...sample() };
+    const g = cleanBookingGraph({
+      sections: [],
+      offices: [],
+      physicians: [],
+      doctors: [],
+    }, cur);
+    assert.equal(g.sections.length, 0);
+    assert.equal(g.doctors.length, 0);
+  });
+
+  it('migrates legacy bare place_id office fields into the offices catalog', () => {
+    const g = cleanBookingGraph({
+      sections: [{ id: 'sec1', label: 'جراحی', apiId: '1' }],
+      doctors: [{ id: 'docZ', name: 'دکتر زمانی', sectionId: 'sec1', officeId: '2', doctorId: '6' }],
+    });
+    assert.equal(g.offices.length, 1);
+    assert.equal(g.offices[0].apiId, '2');
+    assert.equal(g.physicians.length, 1);
+    assert.equal(g.physicians[0].apiId, '6');
+    assert.equal(g.doctors[0].officeId, g.offices[0].id);
+    assert.equal(g.doctors[0].doctorId, g.physicians[0].id);
+    assert.equal(doctorApiIds({ ...BOOKING_DEFAULTS, ...g }, 'docZ')?.placeId, '2');
+    assert.equal(doctorApiIds({ ...BOOKING_DEFAULTS, ...g }, 'docZ')?.doctorId, '6');
+  });
+
+  it('resolves API ids from defined doctor linked to section+office catalogs', () => {
+    const g = sample();
+    const ids = doctorApiIds({ ...BOOKING_DEFAULTS, ...g }, 'docZ');
+    assert.deepEqual(ids, { doctorId: '6', placeId: '2', kind: '1', name: 'جراحی دکتر زمانی' });
+    assert.equal(g.sections[0].label, 'جراحی');
+    assert.equal(g.offices[0].label, 'مطب اصلی');
+    assert.equal(g.physicians[0].label, 'دکتر زمانی');
+  });
+
+  it('marks physician×section×office ready only when all three have label+apiId', () => {
+    const g = sample();
+    assert.equal(catalogItemComplete(g.physicians[0]), true);
+    const ok = bookingTripleStatus({ ...BOOKING_DEFAULTS, ...g }, { physicianId: 'phy1', sectionId: 'sec1', officeId: 'off1' });
+    assert.equal(ok.ready, true);
+    assert.equal(ok.inPhoneBooking, true);
+    assert.equal(ok.apiDoctorId, '6');
+    assert.equal(ok.apiPlaceId, '2');
+    assert.equal(ok.apiKind, '1');
+
+    const bad = bookingTripleStatus({
+      ...BOOKING_DEFAULTS,
+      sections: [{ id: 'sec1', label: 'جراحی', apiId: '' }],
+      offices: g.offices,
+      physicians: g.physicians,
+      doctors: [],
+    }, { physicianId: 'phy1', sectionId: 'sec1', officeId: 'off1' });
+    assert.equal(bad.ready, false);
+    assert.ok(bad.reasons.some(r => /بخش/.test(r)));
+  });
+
+  it('lists ready triples for the phone-booking picker (destinations + catalog cartesian)', () => {
+    const g = cleanBookingGraph({
+      sections: [
+        { id: 'sec1', label: 'جراحی', apiId: '1' },
+        { id: 'sec2', label: 'ویزیت', apiId: '2' },
+      ],
+      offices: [{ id: 'off1', label: 'مطب اصلی', apiId: '2' }],
+      physicians: [{ id: 'phy1', label: 'دکتر زمانی', apiId: '6' }],
+      doctors: [{ id: 'docZ', name: 'جراحی دکتر زمانی', sectionId: 'sec1', officeId: 'off1', doctorId: 'phy1' }],
+    });
+    const ready = listBookingTriples(g, { readyOnly: true });
+    assert.equal(ready.length, 2); // existing dest + visit×office×zamani
+    assert.ok(ready.every(r => r.ready));
+    assert.ok(ready.some(r => r.destId === 'docZ' && r.inPhoneBooking));
+    assert.ok(ready.some(r => r.sectionId === 'sec2' && !r.inPhoneBooking));
+
+    const filtered = listBookingTriples(g, { readyOnly: true, sectionId: 'sec2' });
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].sectionLabel, 'ویزیت');
+  });
+
+  it('runtime booking walks the IVR then uses the doctor node ids for store', async () => {
+    const g = sample();
+    const ch = new FakeChan(['1', '2', '1', '1111111111', '1', '5']);
+    const { api, calls } = fakeApi({
+      freeTimes: async function (this: any) {
+        // BookingApi.freeTimes is bound via settings on ctx.api after pick — FakeApi ignores s; assert via store args
+        return { doctor: '6', settingId: '3', days: T };
+      },
+    });
+    const c = ctx(ch, api, S(g));
+    await runBooking(c);
+    assert.equal(c.st.result, 'booked');
+    assert.equal(c.s.doctorId, '6');
+    assert.equal(c.s.placeId, '2');
+    assert.equal(c.s.kind, '1');
+    assert.deepEqual(calls.store[0], ['09121234567', '6', T[0][0], '1111111111']);
+    assert.ok(c.st.steps.some(x => x.s === 'doctor' && String(x.v || '').includes('d=6')));
+  });
+
+  it('BOOK_DEST from dialplan book:<id> applies destination ids without nested IVR keys', async () => {
+    const g = sample();
+    // No IVR digit for doctor pick — treated=2, time=1, national, confirm, survey
+    const ch = new FakeChan(['2', '1', '1111111111', '1', '5']);
+    const { api, calls } = fakeApi({
+      freeTimes: async () => ({ doctor: '6', settingId: '3', days: T }),
+    });
+    const c = ctx(ch, api, S(g));
+    c.bookDest = 'docZ';
+    await runBooking(c);
+    assert.equal(c.st.result, 'booked');
+    assert.equal(c.s.doctorId, '6');
+    assert.equal(c.s.placeId, '2');
+    assert.equal(c.s.kind, '1');
+    assert.deepEqual(calls.store[0], ['09121234567', '6', T[0][0], '1111111111']);
+    assert.ok(c.st.steps.some(x => x.s === 'doctor' && (String(x.v || '').includes('دکتر زمانی') || String(x.v || '').includes('d=6'))));
+  });
+
+  it('askNationalCode=false in booking settings skips کد ملی and stores empty national_code', async () => {
+    const g = sample();
+    const ch = new FakeChan(['2', '1', '1', '5']);
+    const { api, calls } = fakeApi({
+      freeTimes: async () => ({ doctor: '6', settingId: '3', days: T }),
+    });
+    const c = ctx(ch, api, S({ ...g, askNationalCode: false }));
+    c.bookDest = 'docZ';
+    await runBooking(c);
+    assert.equal(c.st.result, 'booked');
+    assert.equal(c.s.askNationalCode, false);
+    assert.ok(c.st.steps.some(x => x.s === 'codeMeli' && x.v === 'skipped'));
+    assert.deepEqual(calls.store[0], ['09121234567', '6', T[0][0], '']);
+  });
+});
+
+describe('bulk catalog import from local booking software', () => {
+  it('parses stub list_sections / list_places / list_doctors payloads', () => {
+    const secs = parseRemoteCatalogItems(localCatalogSectionsPayload(), 'sections');
+    assert.ok(secs.length >= 5);
+    assert.ok(secs.some((x) => x.apiId === '1' && x.label.includes('جراحی')));
+    const places = parseRemoteCatalogItems(localCatalogPlacesPayload(), 'offices');
+    assert.ok(places.some((x) => x.apiId === '1' && x.label.includes('مطب')));
+    const stub = localCatalogDoctorsPayload();
+    assert.ok(stub.doctors.every(stubUserIsDoctor));
+    assert.ok(stub.users.every((u) => !stubUserIsDoctor(u)));
+    const docs = parseRemoteCatalogItems(stub, 'physicians');
+    assert.equal(docs.length, 100);
+    assert.ok(docs.some((x) => x.apiId === '6' && x.label.includes('زمانی')));
+    // Non-doctor decoys under users[] must never import
+    for (const bad of stub.users) {
+      assert.ok(!docs.some((x) => x.apiId === String(bad.id) && x.label === bad.name));
+    }
+    assert.ok(!docs.some((x) => /مدیر|اپراتور|بیمار|^منشی$/.test(x.label)));
+  });
+
+  it('filters physicians to doctor role only (not admin/operator/patient)', () => {
+    assert.equal(isRemoteDoctorUser({ id: 2, name: 'کاویانی', role: 'پزشک' }), true);
+    assert.equal(isRemoteDoctorUser({ id: 2, name: 'کاویانی', access_level: 'doctor' }), true);
+    assert.equal(isRemoteDoctorUser({ id: 1, name: 'مدیر', role: 'admin' }), false);
+    assert.equal(isRemoteDoctorUser({ id: 5, name: 'اپراتور', role: 'اپراتور' }), false);
+    assert.equal(isRemoteDoctorUser({ id: 7, name: 'بیمار', role: 'بیمار', access_level: 'patient' }), false);
+    const mixed = parseRemoteCatalogItems({
+      doctors: [
+        { id: 1, name: 'مدیر سیستم', role: 'admin' },
+        { id: 2, name: 'دکتر کاویانی', role: 'پزشک' },
+        { id: 5, name: 'اپراتور', access_level: 'operator' },
+        { id: 6, name: 'دکتر زمانی', role: 'پزشک', access_level: 'doctor' },
+        { id: 9, name: 'بیمار', role: 'بیمار' },
+      ],
+      users: [
+        { id: 99, name: 'should-ignore', role: 'پزشک' },
+      ],
+    }, 'physicians');
+    assert.deepEqual(mixed.map((x) => x.apiId).sort(), ['2', '6']);
+  });
+
+  it('parses alternate api_code / title shapes', () => {
+    const secs = parseRemoteCatalogItems({
+      services: [{ id: 9, title: 'لیزر', api_code: '44' }],
+    }, 'sections');
+    assert.deepEqual(secs, [{ apiId: '44', label: 'لیزر' }]);
+  });
+
+  it('merges imports and skips duplicate apiIds', () => {
+    const existing = [{ id: 'phy1', label: 'دکتر زمانی', apiId: '6' }];
+    const remote = parseRemoteCatalogItems(localCatalogDoctorsPayload(), 'physicians');
+    const { next, added, skipped } = mergeCatalogImport(existing, remote, 'physicians');
+    assert.equal(added, 99);
+    assert.ok(skipped >= 1);
+    assert.equal(next.length, 100);
+    assert.equal(next.filter((x) => x.apiId === '6').length, 1);
+    assert.ok(next.every((x) => catalogItemComplete(x)));
+  });
+
+  it('keeps catalog under the 100-item cap when importing more', () => {
+    const existing = Array.from({ length: 98 }, (_, i) => ({
+      id: 'phy_' + i, label: 'پزشک ' + i, apiId: String(200 + i),
+    }));
+    const selected = [
+      { apiId: '6', label: 'دکتر زمانی' },
+      { apiId: '7', label: 'دکتر هفت' },
+      { apiId: '8', label: 'دکتر هشت' },
+    ];
+    const { next, added, skipped } = mergeCatalogImport(existing, selected, 'physicians');
+    assert.equal(next.length, 100);
+    assert.equal(added, 2);
+    assert.equal(skipped, 1);
   });
 });

@@ -20,6 +20,7 @@ import { env } from './env';
 import { AgiChan, AgiChannel, AgiHangup, startFastAgi } from './fastagi';
 import { TZ, hhmm, jAddDays, jalaliDate, jalaliToDate, todayJ } from './jalali';
 import { PrismaService } from './prisma.service';
+import { localizeBookingBaseUrl } from './booking-local-voip';
 import { C, al, fill, font, headerRow, sheetBase, titleBlock } from './reports';
 import * as ExcelJS from 'exceljs';
 
@@ -27,28 +28,673 @@ export const BOOKING_PORT = 4573;
 export const BOOKING_SOUNDS = process.env.BOOKING_SOUNDS_DIR || '/var/lib/asterisk/sounds/booking';
 const OUTGOING = process.env.ASTERISK_OUTGOING_DIR || '/var/spool/asterisk/outgoing';
 
+/** بخش catalog (per-tenant): label for the panel + apiId sent as `kind` to the appointment API. */
+export interface BookingSection {
+  id: string;
+  label: string;
+  apiId: string;
+}
+
+/** مطب catalog (per-tenant): label + apiId sent as `place_id` to the appointment API. */
+export interface BookingOffice {
+  id: string;
+  label: string;
+  apiId: string;
+}
+
+/** پزشک catalog (per-tenant): label + apiId sent as `doctor_id` to the appointment API. */
+export interface BookingPhysician {
+  id: string;
+  label: string;
+  apiId: string;
+}
+
+/** Named booking destination (custom_destination): label + refs to بخش/مطب/پزشک catalogs. */
+export interface BookingDoctor {
+  id: string;
+  name: string;
+  sectionId: string;
+  officeId: string; // local id in `offices` catalog
+  doctorId: string; // local id in `physicians` catalog (API doctor_id resolved from there)
+}
+
+/** Named booking IVR option: digit → another booking IVR or a doctor. */
+export interface BookingIvrOpt {
+  k: string;
+  label: string;
+  dest: string; // `ivr:<id>` | `doc:<id>`
+}
+
+export interface BookingIvr {
+  id: string;
+  name: string;
+  opts: BookingIvrOpt[];
+}
+
 export interface BookingSettings {
   enabled: boolean; code: string; trackCode: string;
   baseUrl: string; user: string; pass: string; apiTimeout: number;
   doctorId: string; placeId: string; kind: string;
-  askTreated: boolean; allowCancel: boolean; survey: boolean; surveyMaxSec: number;
+  askTreated: boolean; askNationalCode: boolean; allowCancel: boolean; survey: boolean; surveyMaxSec: number;
   digitTimeout: number; retries: number;
   backDest: string; fallback: string;
   reminders: boolean; remindToken: string; remindRetries: number; remindRetryMin: number; remindRing: number;
+  /** Per-tenant: catalogs + named destinations + optional nested IVRs (isolated in tenantConfig.booking). */
+  sections: BookingSection[];
+  offices: BookingOffice[];
+  physicians: BookingPhysician[];
+  doctors: BookingDoctor[];
+  bookingIvrs: BookingIvr[];
+  rootIvrId: string;
 }
 // the old IVR's values: doctor 4 asked for (the API picks the doctor), place 1, kind 1, 6 s per answer, 3 tries
 export const BOOKING_DEFAULTS: BookingSettings = {
   enabled: false, code: '*643', trackCode: '*644',
-  baseUrl: 'https://app.mata-app.com/api/v1/voip', user: '', pass: '', apiTimeout: 12,
+  // On-Neuron stub (LocalVoipController) — never point voip-local at SelakTeb/Mata/Mac by default
+  baseUrl: 'http://127.0.0.1:3000/api/v1/voip', user: '', pass: '', apiTimeout: 12,
   doctorId: '4', placeId: '1', kind: '1',
-  askTreated: true, allowCancel: true, survey: true, surveyMaxSec: 30,
+  askTreated: false, askNationalCode: true, allowCancel: true, survey: true, surveyMaxSec: 30,
   digitTimeout: 6, retries: 3,
   backDest: '', fallback: '',
   reminders: false, remindToken: '', remindRetries: 2, remindRetryMin: 60, remindRing: 60,
+  sections: [], offices: [], physicians: [], doctors: [], bookingIvrs: [], rootIvrId: '',
 };
+
+/**
+ * Fresh tenant booking row: default API URL for this environment, empty credentials.
+ * Never copy platform/demo user/pass into a new site.
+ */
+export function freshTenantBookingSettings(): BookingSettings {
+  return {
+    ...BOOKING_DEFAULTS,
+    baseUrl: BOOKING_DEFAULTS.baseUrl,
+    user: '',
+    pass: '',
+    sections: [],
+    offices: [],
+    physicians: [],
+    doctors: [],
+    bookingIvrs: [],
+    rootIvrId: '',
+  };
+}
+
+/**
+ * Persist booking defaults on tenant create only (idempotent: skips when a row already exists unless force).
+ * Does not clear or overwrite existing tenants' saved credentials.
+ */
+export async function seedTenantBookingDefaults(
+  db: PrismaService,
+  tenantId: string,
+  opts: { force?: boolean; byUserId?: string | null } = {},
+): Promise<BookingSettings> {
+  const existing = await db.tenantConfig.findUnique({ where: { tenantId_key: { tenantId, key: 'booking' } } });
+  if (existing && !opts.force) {
+    const data = (existing.data || {}) as Partial<BookingSettings>;
+    return { ...BOOKING_DEFAULTS, ...data } as BookingSettings;
+  }
+  const data = freshTenantBookingSettings();
+  await db.tenantConfig.upsert({
+    where: { tenantId_key: { tenantId, key: 'booking' } },
+    create: { tenantId, key: 'booking', data: data as any, updatedBy: opts.byUserId || null },
+    update: { data: data as any, updatedBy: opts.byUserId || null },
+  });
+  return data;
+}
 
 const clamp = (v: any, min: number, max: number, d: number) => { const n = Math.round(+v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const word = (v: any) => String(v ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '');
+const nid = (v: any, prefix: string) => word(v) || (prefix + Math.random().toString(36).slice(2, 10));
+const faLabel = (v: any, max = 80) => String(v ?? '').trim().slice(0, max);
+
+/** Resolve the three appointment API ids from a named destination + بخش/مطب/پزشک catalogs. */
+export function doctorApiIds(s: BookingSettings, doctorLocalId: string): { doctorId: string; placeId: string; kind: string; name: string } | null {
+  const d = (s.doctors || []).find(x => x.id === doctorLocalId);
+  if (!d) return null;
+  const sec = (s.sections || []).find(x => x.id === d.sectionId);
+  const off = (s.offices || []).find(x => x.id === d.officeId);
+  const phy = (s.physicians || []).find(x => x.id === d.doctorId);
+  const kind = word(sec?.apiId) || word(d.sectionId) || s.kind || '1';
+  const doctorId = word(phy?.apiId) || word(d.doctorId) || s.doctorId;
+  const placeId = word(off?.apiId) || word(d.officeId) || s.placeId;
+  if (!doctorId || !placeId) return null;
+  return { doctorId, placeId, kind, name: d.name || phy?.label || doctorId };
+}
+
+export function applyDoctorIds(s: BookingSettings, doctorLocalId: string): BookingSettings {
+  const ids = doctorApiIds(s, doctorLocalId);
+  if (!ids) return s;
+  return { ...s, doctorId: ids.doctorId, placeId: ids.placeId, kind: ids.kind };
+}
+
+/** Catalog row is usable for phone booking when label + API id are both set (same rule as clean*). */
+export function catalogItemComplete(item: { label?: string; apiId?: string } | null | undefined): boolean {
+  return !!word(item?.apiId) && !!faLabel(item?.label);
+}
+
+export type BookingTripleRow = {
+  key: string;
+  physicianId: string;
+  sectionId: string;
+  officeId: string;
+  physicianLabel: string;
+  sectionLabel: string;
+  officeLabel: string;
+  apiDoctorId: string;
+  apiPlaceId: string;
+  apiKind: string;
+  ready: boolean;
+  reasons: string[];
+  destId: string;
+  destName: string;
+  inPhoneBooking: boolean;
+  title: string;
+};
+
+/**
+ * Status of one physician × بخش × مطب combination for phone booking.
+ * Ready = all three catalog rows resolve with non-empty API ids (doctor_id, place_id, kind).
+ */
+export function bookingTripleStatus(
+  s: Pick<BookingSettings, 'sections' | 'offices' | 'physicians' | 'doctors'>,
+  refs: { physicianId: string; sectionId: string; officeId: string; destId?: string; destName?: string },
+): BookingTripleRow {
+  const phy = (s.physicians || []).find(x => x.id === refs.physicianId);
+  const sec = (s.sections || []).find(x => x.id === refs.sectionId);
+  const off = (s.offices || []).find(x => x.id === refs.officeId);
+  const reasons: string[] = [];
+  if (!phy) reasons.push('پزشک در کاتالوگ نیست');
+  else if (!word(phy.apiId)) reasons.push('کد API پزشک خالی است');
+  else if (!faLabel(phy.label)) reasons.push('برچسب پزشک خالی است');
+  if (!sec) reasons.push('بخش در کاتالوگ نیست');
+  else if (!word(sec.apiId)) reasons.push('کد API بخش خالی است');
+  else if (!faLabel(sec.label)) reasons.push('برچسب بخش خالی است');
+  if (!off) reasons.push('مطب در کاتالوگ نیست');
+  else if (!word(off.apiId)) reasons.push('کد API مطب خالی است');
+  else if (!faLabel(off.label)) reasons.push('برچسب مطب خالی است');
+  const apiDoctorId = word(phy?.apiId);
+  const apiPlaceId = word(off?.apiId);
+  const apiKind = word(sec?.apiId);
+  const ready = reasons.length === 0 && !!apiDoctorId && !!apiPlaceId && !!apiKind;
+  const hit = (s.doctors || []).find(d =>
+    d.doctorId === refs.physicianId && d.sectionId === refs.sectionId && d.officeId === refs.officeId);
+  const destId = word(refs.destId) || hit?.id || '';
+  const destName = faLabel(refs.destName) || hit?.name || '';
+  const physicianLabel = faLabel(phy?.label) || '—';
+  const sectionLabel = faLabel(sec?.label) || '—';
+  const officeLabel = faLabel(off?.label) || '—';
+  const title = destName || (`دکتر ${physicianLabel} · بخش ${sectionLabel} · مطب ${officeLabel}`);
+  return {
+    key: [refs.physicianId, refs.sectionId, refs.officeId].join('|'),
+    physicianId: refs.physicianId,
+    sectionId: refs.sectionId,
+    officeId: refs.officeId,
+    physicianLabel,
+    sectionLabel,
+    officeLabel,
+    apiDoctorId,
+    apiPlaceId,
+    apiKind,
+    ready,
+    reasons,
+    destId,
+    destName,
+    inPhoneBooking: !!destId,
+    title,
+  };
+}
+
+/**
+ * Rows for the «آماده برای نوبت تلفنی» picker:
+ * existing مقاصد + cartesian of complete catalog items not yet added (capped).
+ */
+export function listBookingTriples(
+  s: Pick<BookingSettings, 'sections' | 'offices' | 'physicians' | 'doctors'>,
+  opts?: { readyOnly?: boolean; physicianId?: string; sectionId?: string; officeId?: string; maxExtra?: number },
+): BookingTripleRow[] {
+  const readyOnly = opts?.readyOnly !== false;
+  const phyF = word(opts?.physicianId);
+  const secF = word(opts?.sectionId);
+  const offF = word(opts?.officeId);
+  const maxExtra = Math.max(0, Math.min(500, opts?.maxExtra ?? 200));
+  const seen = new Set<string>();
+  const out: BookingTripleRow[] = [];
+
+  for (const d of s.doctors || []) {
+    const row = bookingTripleStatus(s, {
+      physicianId: d.doctorId,
+      sectionId: d.sectionId,
+      officeId: d.officeId,
+      destId: d.id,
+      destName: d.name,
+    });
+    if (phyF && row.physicianId !== phyF) continue;
+    if (secF && row.sectionId !== secF) continue;
+    if (offF && row.officeId !== offF) continue;
+    if (readyOnly && !row.ready) continue;
+    seen.add(row.key);
+    out.push(row);
+  }
+
+  const phys = (s.physicians || []).filter(p => !phyF || p.id === phyF);
+  const secs = (s.sections || []).filter(x => !secF || x.id === secF);
+  const offs = (s.offices || []).filter(x => !offF || x.id === offF);
+  let extra = 0;
+  for (const phy of phys) {
+    for (const sec of secs) {
+      for (const off of offs) {
+        const key = [phy.id, sec.id, off.id].join('|');
+        if (seen.has(key)) continue;
+        const row = bookingTripleStatus(s, { physicianId: phy.id, sectionId: sec.id, officeId: off.id });
+        if (readyOnly && !row.ready) continue;
+        // Incomplete catalog combos only appear when filters narrow the set (avoid noise).
+        if (!row.ready && !(phyF || secF || offF)) continue;
+        if (extra >= maxExtra) return out;
+        seen.add(key);
+        out.push(row);
+        extra += 1;
+      }
+    }
+  }
+  return out;
+}
+
+function cleanLabeledCatalog(raw: any, prefix: string): { id: string; label: string; apiId: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { id: string; label: string; apiId: string }[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const id = word(r?.id) || nid('', prefix);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const apiId = word(r?.apiId ?? r?.placeId ?? r?.sectionId ?? r?.kind);
+    const label = faLabel(r?.label ?? r?.name) || apiId || id;
+    if (!apiId) continue;
+    out.push({ id, label, apiId });
+  }
+  return out.slice(0, 100);
+}
+
+export function cleanSections(raw: any): BookingSection[] { return cleanLabeledCatalog(raw, 'sec_'); }
+export function cleanOffices(raw: any): BookingOffice[] { return cleanLabeledCatalog(raw, 'off_'); }
+export function cleanPhysicians(raw: any): BookingPhysician[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BookingPhysician[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const id = word(r?.id) || nid('', 'phy_');
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const apiId = word(r?.apiId ?? r?.doctorId ?? r?.apiDoctorId);
+    const label = faLabel(r?.label ?? r?.name) || (apiId ? 'پزشک ' + apiId : id);
+    if (!apiId) continue;
+    out.push({ id, label, apiId });
+  }
+  return out.slice(0, 100);
+}
+
+/**
+ * Named destinations reference local sectionId + officeId + doctorId (physician catalog id).
+ * Legacy bare place_id / doctor_id values are remapped onto the catalogs by cleanBookingGraph first.
+ */
+export function cleanDoctors(raw: any, sections: BookingSection[], offices: BookingOffice[], physicians: BookingPhysician[]): BookingDoctor[] {
+  if (!Array.isArray(raw)) return [];
+  const secIds = new Set(sections.map(s => s.id));
+  const offIds = new Set(offices.map(o => o.id));
+  const phyIds = new Set(physicians.map(p => p.id));
+  const out: BookingDoctor[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const id = word(r?.id) || nid('', 'doc_');
+    if (seen.has(id)) continue;
+    seen.add(id);
+    let doctorId = word(r?.doctorId ?? r?.physicianId ?? r?.apiDoctorId);
+    let sectionId = word(r?.sectionId ?? r?.sectionRef);
+    if (sectionId && !secIds.has(sectionId)) {
+      const byApi = sections.find(s => s.apiId === sectionId);
+      sectionId = byApi?.id || sectionId;
+    }
+    let officeId = word(r?.officeId ?? r?.officeRef ?? r?.placeId ?? r?.maktabId);
+    if (officeId && !offIds.has(officeId)) {
+      const byApi = offices.find(o => o.apiId === officeId);
+      officeId = byApi?.id || officeId;
+    }
+    if (doctorId && !phyIds.has(doctorId)) {
+      const byApi = physicians.find(p => p.apiId === doctorId);
+      doctorId = byApi?.id || doctorId;
+    }
+    const name = faLabel(r?.name ?? r?.displayName) || ('مقصد ' + (doctorId || id));
+    if (!doctorId || !officeId || !sectionId) continue;
+    if (!secIds.has(sectionId) || !offIds.has(officeId) || !phyIds.has(doctorId)) continue;
+    out.push({ id, name, sectionId, officeId, doctorId });
+  }
+  return out.slice(0, 200);
+}
+
+export function cleanBookingIvrs(raw: any, doctors: BookingDoctor[], ivrsHint?: BookingIvr[]): BookingIvr[] {
+  if (!Array.isArray(raw)) return [];
+  const draft: BookingIvr[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const id = word(r?.id) || nid('', 'bivr_');
+    if (seen.has(id)) continue;
+    seen.add(id);
+    draft.push({ id, name: faLabel(r?.name) || ('منوی ' + id), opts: [] });
+  }
+  const ivrIds = new Set(draft.map(i => i.id));
+  const docIds = new Set(doctors.map(d => d.id));
+  return draft.map((ivr, idx) => {
+    const src = raw[idx] || {};
+    const opts: BookingIvrOpt[] = [];
+    const keys = new Set<string>();
+    for (const o of Array.isArray(src.opts) ? src.opts : []) {
+      const k = String(o?.k ?? o?.key ?? '').trim();
+      if (!/^[0-9*#]$/.test(k) || keys.has(k)) continue;
+      const dest = String(o?.dest || '').trim();
+      const m = /^(ivr|doc):([A-Za-z0-9_-]+)$/.exec(dest);
+      if (!m) continue;
+      if (m[1] === 'ivr' && !ivrIds.has(m[2])) continue;
+      if (m[1] === 'doc' && !docIds.has(m[2])) continue;
+      keys.add(k);
+      opts.push({ k, label: faLabel(o?.label) || k, dest });
+    }
+    return { ...ivr, opts: opts.slice(0, 12) };
+  }).slice(0, 50);
+}
+
+/**
+ * Pick a catalog array from the save body, falling back to the current settings.
+ * Empty `[]` normally means "clear" — but if the body still lists named destinations
+ * while catalogs came through empty (stale frontend snapshot), keep the prior catalogs
+ * so destinations are not silently wiped on save.
+ */
+function pickCatalog(b: any, cur: BookingSettings | undefined, key: 'sections' | 'offices' | 'physicians') {
+  const v = b?.[key];
+  if (v === undefined || v === null) return cur?.[key];
+  if (Array.isArray(v) && v.length === 0) {
+    const docs = Array.isArray(b?.doctors) ? b.doctors : (cur?.doctors || []);
+    if (docs.length && Array.isArray(cur?.[key]) && cur![key].length) return cur![key];
+  }
+  return v;
+}
+
+export function cleanBookingGraph(b: any, cur?: BookingSettings): Pick<BookingSettings, 'sections' | 'offices' | 'physicians' | 'doctors' | 'bookingIvrs' | 'rootIvrId'> {
+  const sections = cleanSections(pickCatalog(b, cur, 'sections'));
+  let offices = cleanOffices(pickCatalog(b, cur, 'offices'));
+  let physicians = cleanPhysicians(pickCatalog(b, cur, 'physicians'));
+  const rawDocs = Array.isArray(b?.doctors) ? b.doctors : (cur?.doctors || []);
+  // Migrate legacy free-typed place / doctor API ids into catalogs
+  if (Array.isArray(rawDocs)) {
+    const offKnown = new Set(offices.map(o => o.id));
+    const offByApi = new Map(offices.map(o => [o.apiId, o.id]));
+    const phyKnown = new Set(physicians.map(p => p.id));
+    const phyByApi = new Map(physicians.map(p => [p.apiId, p.id]));
+    for (const r of rawDocs) {
+      const rawOff = word(r?.officeId ?? r?.officeRef ?? r?.placeId);
+      if (rawOff && !offKnown.has(rawOff) && !offByApi.has(rawOff)) {
+        const id = nid('', 'off_');
+        offices.push({ id, label: 'مطب ' + rawOff, apiId: rawOff });
+        offKnown.add(id);
+        offByApi.set(rawOff, id);
+      }
+      const rawPhy = word(r?.doctorId ?? r?.physicianId ?? r?.apiDoctorId);
+      if (rawPhy && !phyKnown.has(rawPhy) && !phyByApi.has(rawPhy)) {
+        const id = nid('', 'phy_');
+        const label = faLabel(r?.name) || ('پزشک ' + rawPhy);
+        physicians.push({ id, label, apiId: rawPhy });
+        phyKnown.add(id);
+        phyByApi.set(rawPhy, id);
+      }
+    }
+    offices = offices.slice(0, 100);
+    physicians = physicians.slice(0, 100);
+  }
+  const doctors = cleanDoctors(rawDocs, sections, offices, physicians);
+  const bookingIvrs = cleanBookingIvrs(b?.bookingIvrs ?? cur?.bookingIvrs, doctors);
+  let rootIvrId = word(b?.rootIvrId ?? cur?.rootIvrId);
+  if (rootIvrId && !bookingIvrs.some(i => i.id === rootIvrId)) rootIvrId = '';
+  if (!rootIvrId && bookingIvrs.length) rootIvrId = bookingIvrs[0].id;
+  return { sections, offices, physicians, doctors, bookingIvrs, rootIvrId };
+}
+
+/** Remote catalog kind for bulk import from the configured booking baseUrl. */
+export type RemoteCatalogKind = 'sections' | 'offices' | 'physicians';
+
+export interface RemoteCatalogItem {
+  apiId: string;
+  label: string;
+}
+
+const REMOTE_CATALOG_PATH: Record<RemoteCatalogKind, string> = {
+  sections: 'list_sections',
+  offices: 'list_places',
+  physicians: 'list_doctors',
+};
+
+const REMOTE_CATALOG_PREFIX: Record<RemoteCatalogKind, string> = {
+  sections: 'sec_',
+  offices: 'off_',
+  physicians: 'phy_',
+};
+
+/**
+ * True only for appointment users whose role/access is doctor (پزشک).
+ * Used by bulk «درج تمام پزشکان» so admins/operators/patients never import.
+ * Appointment_v4 uses Spatie role «پزشک» (role id 3); English aliases accepted too.
+ */
+export function isRemoteDoctorUser(r: any): boolean {
+  if (r == null || typeof r !== 'object') return false;
+  const bits: string[] = [];
+  const push = (v: any) => {
+    if (v == null || v === '') return;
+    if (Array.isArray(v)) { for (const x of v) push(x); return; }
+    if (typeof v === 'object') {
+      push(v.name ?? v.label ?? v.title ?? v.role ?? v.access_level ?? v.accessLevel);
+      return;
+    }
+    bits.push(String(v).trim().toLowerCase());
+  };
+  push(r.role);
+  push(r.role_name);
+  push(r.roleName);
+  push(r.roles);
+  push(r.access_level);
+  push(r.accessLevel);
+  push(r.access);
+  push(r.user_type);
+  push(r.userType);
+  push(r.type);
+  push(r.level);
+  push(r.is_doctor);
+  push(r.isDoctor);
+
+  if (!bits.length) {
+    // No role signal: trust list_doctors payloads that omit role (legacy).
+    return true;
+  }
+
+  const joined = bits.join(' ');
+  const doctorHints = ['پزشک', 'doctor', 'physician', 'doc'];
+  const nonDoctorHints = [
+    'admin', 'administrator', 'مدیر', 'operator', 'اپراتور', 'patient', 'بیمار',
+    'secretary', 'منشی', 'support', 'پشتیبان', 'super', 'staff', 'کاربر', 'user',
+  ];
+  const hasDoctor = doctorHints.some((h) => joined.includes(h))
+    || bits.some((b) => b === '3' || b === 'true'); // Spatie role id 3 / is_doctor flags
+  const hasNonDoctor = nonDoctorHints.some((h) => joined.includes(h));
+  if (hasDoctor && !hasNonDoctor) return true;
+  if (hasDoctor && hasNonDoctor) {
+    // e.g. "doctor_admin" — still a doctor if پزشک/doctor appears as its own token
+    return bits.some((b) => doctorHints.includes(b) || b === 'پزشک' || b === '3');
+  }
+  return false;
+}
+
+/** Normalize appointment-software catalog JSON into { apiId, label } rows. */
+export function parseRemoteCatalogItems(body: any, kind: RemoteCatalogKind): RemoteCatalogItem[] {
+  const bags: any[] = [];
+  if (Array.isArray(body)) bags.push(body);
+  else if (body && typeof body === 'object') {
+    const keys =
+      kind === 'sections' ? ['sections', 'kinds', 'services', 'parts', 'items', 'data']
+      : kind === 'offices' ? ['places', 'offices', 'items', 'data']
+      // Physicians: prefer doctors/physicians bags; never read a generic `users` dump.
+      : ['doctors', 'physicians', 'items', 'data'];
+    for (const k of keys) {
+      const v = (body as any)[k];
+      if (Array.isArray(v)) bags.push(v);
+    }
+    // moshavere-style offices+parts nested under data array of places
+    if (kind === 'sections' && Array.isArray(body.data)) {
+      for (const place of body.data) {
+        if (Array.isArray(place?.appointmentParts)) bags.push(place.appointmentParts);
+      }
+    }
+  }
+  // If both doctors[] and a mixed data[] exist, prefer doctors/physicians only.
+  if (kind === 'physicians' && body && typeof body === 'object') {
+    const preferred = [
+      ...(Array.isArray(body.doctors) ? body.doctors : []),
+      ...(Array.isArray(body.physicians) ? body.physicians : []),
+    ];
+    if (preferred.length) {
+      bags.length = 0;
+      bags.push(preferred);
+    }
+  }
+  const out: RemoteCatalogItem[] = [];
+  const seen = new Set<string>();
+  for (const list of bags) {
+    for (const r of list) {
+      if (r == null || typeof r !== 'object') continue;
+      if (kind === 'physicians' && !isRemoteDoctorUser(r)) continue;
+      const apiId = word(
+        r.apiId ?? r.api_code ?? r.apiCode ?? r.kind ?? r.id ?? r.appointmentPartId ?? r.appointmentOfficeId ?? r.doctor_id ?? r.place_id,
+      );
+      if (!apiId || seen.has(apiId)) continue;
+      const label = faLabel(r.label ?? r.name ?? r.title ?? r.appointmentPartName ?? r.appointmentOfficeName) || apiId;
+      seen.add(apiId);
+      out.push({ apiId, label });
+    }
+  }
+  return out.slice(0, 500);
+}
+
+/**
+ * Insert selected remote rows into a local catalog, skipping apiId duplicates.
+ * Caps at 100 (same as cleanLabeledCatalog / cleanPhysicians).
+ */
+export function mergeCatalogImport(
+  existing: { id: string; label: string; apiId: string }[],
+  selected: RemoteCatalogItem[],
+  kind: RemoteCatalogKind,
+): { next: { id: string; label: string; apiId: string }[]; added: number; skipped: number } {
+  const prefix = REMOTE_CATALOG_PREFIX[kind];
+  const used = new Set((existing || []).map((x) => word(x.apiId)).filter(Boolean));
+  const next = [...(existing || [])];
+  let added = 0;
+  let skipped = 0;
+  for (const item of selected || []) {
+    const apiId = word(item?.apiId);
+    if (!apiId) { skipped += 1; continue; }
+    if (used.has(apiId)) { skipped += 1; continue; }
+    if (next.length >= 100) { skipped += 1; continue; }
+    used.add(apiId);
+    next.push({ id: nid('', prefix), label: faLabel(item?.label) || apiId, apiId });
+    added += 1;
+  }
+  return { next, added, skipped };
+}
+
+/**
+ * Tree layout for the connection view (IVR → key → child).
+ * Levels grow leftward in RTL (root high-x); siblings spaced vertically — no shared-column crossings.
+ */
+export function bookingGraphLayout(s: BookingSettings) {
+  const ivrs = s.bookingIvrs || [];
+  const doctors = s.doctors || [];
+  const sections = s.sections || [];
+  const offices = s.offices || [];
+  const secBy = Object.fromEntries(sections.map(x => [x.id, x]));
+  const offBy = Object.fromEntries(offices.map(x => [x.id, x]));
+  const ivrBy = Object.fromEntries(ivrs.map(x => [x.id, x]));
+
+  const COL_W = 280;
+  const ROW_H = 110;
+  const PAD_X = 48;
+  const PAD_Y = 48;
+
+  type Pos = { id: string; kind: 'ivr' | 'doc'; depth: number; slot: number };
+  const placed = new Map<string, Pos>();
+  let nextSlot = 0;
+
+  const walk = (id: string, kind: 'ivr' | 'doc', depth: number, trail: Set<string>) => {
+    const key = kind + ':' + id;
+    if (placed.has(key)) return;
+    if (trail.has(key)) return;
+    placed.set(key, { id, kind, depth, slot: nextSlot++ });
+    if (kind !== 'ivr') return;
+    const ivr = ivrBy[id];
+    if (!ivr) return;
+    const nextTrail = new Set(trail); nextTrail.add(key);
+    for (const o of ivr.opts || []) {
+      const m = /^(ivr|doc):([A-Za-z0-9_-]+)$/.exec(o.dest || '');
+      if (!m) continue;
+      walk(m[2], m[1] as 'ivr' | 'doc', depth + 1, nextTrail);
+    }
+  };
+
+  const root = s.rootIvrId && ivrBy[s.rootIvrId] ? s.rootIvrId : (ivrs[0]?.id || '');
+  if (root) walk(root, 'ivr', 0, new Set());
+  // Orphans (unreachable from root) still appear, below the tree
+  for (const ivr of ivrs) {
+    if (!placed.has('ivr:' + ivr.id)) walk(ivr.id, 'ivr', 0, new Set());
+  }
+  for (const d of doctors) {
+    if (!placed.has('doc:' + d.id)) {
+      placed.set('doc:' + d.id, { id: d.id, kind: 'doc', depth: 1, slot: nextSlot++ });
+    }
+  }
+
+  const maxDepth = Math.max(0, ...[...placed.values()].map(p => p.depth));
+  const nodes: any[] = [];
+  for (const p of placed.values()) {
+    // RTL: depth 0 (root) on the right
+    const x = PAD_X + (maxDepth - p.depth) * COL_W;
+    const y = PAD_Y + p.slot * ROW_H;
+    if (p.kind === 'ivr') {
+      const ivr = ivrBy[p.id];
+      if (!ivr) continue;
+      nodes.push({
+        id: ivr.id, kind: 'ivr' as const, name: ivr.name, root: ivr.id === s.rootIvrId,
+        optCount: (ivr.opts || []).length, depth: p.depth, x, y,
+      });
+    } else {
+      const d = doctors.find(x => x.id === p.id);
+      if (!d) continue;
+      const sec = secBy[d.sectionId];
+      const off = offBy[d.officeId];
+      nodes.push({
+        id: d.id, kind: 'doc' as const, name: d.name,
+        sectionLabel: sec?.label || '', sectionApiId: sec?.apiId || '',
+        officeLabel: off?.label || '', officeApiId: off?.apiId || '',
+        doctorId: d.doctorId, depth: p.depth, x, y,
+      });
+    }
+  }
+
+  const edges: { from: string; to: string; key: string; label: string }[] = [];
+  for (const ivr of ivrs) {
+    for (const o of ivr.opts || []) {
+      const m = /^(ivr|doc):([A-Za-z0-9_-]+)$/.exec(o.dest || '');
+      if (!m) continue;
+      edges.push({ from: ivr.id, to: m[2], key: o.k, label: o.label || o.k });
+    }
+  }
+  const height = Math.max(280, PAD_Y + nextSlot * ROW_H + 40);
+  const width = Math.max(640, PAD_X * 2 + (maxDepth + 1) * COL_W);
+  return { nodes, edges, width, height, rootIvrId: s.rootIvrId || '', layout: 'tree' as const };
+}
 
 // ---------------------------------------------------------------- prompts and speech
 
@@ -167,6 +813,7 @@ export interface BookingApiLike {
   cancel(code: string, id: string): Promise<Answer>;
   approve(code: string, id: string): Promise<Answer>;
   sendMataLink(mobile: string): Promise<Answer>;
+  listCatalog?(kind: RemoteCatalogKind): Promise<RemoteCatalogItem[]>;
 }
 
 export class BookingApi implements BookingApiLike {
@@ -197,6 +844,15 @@ export class BookingApi implements BookingApiLike {
   }
 
   async freeTimes() { return parseDays(await this.req('GET', 'list_days', { doctor_id: this.s.doctorId, kind: this.s.kind })); }
+
+  /** Full بخش / مطب / پزشک list from the configured (localized) booking baseUrl. */
+  async listCatalog(kind: RemoteCatalogKind): Promise<RemoteCatalogItem[]> {
+    const path = REMOTE_CATALOG_PATH[kind];
+    if (!path) throw new BookingApiError('نوع کاتالوگ نامعتبر است');
+    // Ask the booking software for doctor-role users only (Spatie «پزشک» / access doctor).
+    const params = kind === 'physicians' ? { role: 'پزشک' } : {};
+    return parseRemoteCatalogItems(await this.req('GET', path, params), kind);
+  }
 
   async store(mobile: string, doctorId: string, ts: number, nationalCode: string) {
     return this.answer(await this.req('POST', 'appointment/store', { user_mobile: mobile, place_id: this.s.placeId, doctor_id: doctorId, visit_date: String(ts), national_code: nationalCode }));
@@ -237,7 +893,11 @@ class Back extends Error {}
 /** An API answer as one timeline value («ok 85504499», «fail #1: …»). */
 const ans = (r: Answer) => (r.ok ? 'ok' + (r.code ? ' ' + r.code : '') : 'fail' + (r.errorCode != null ? ' #' + r.errorCode : '') + (r.message ? ': ' + r.message.trim() : ''));
 
-export interface FlowCtx { ch: AgiChan; s: BookingSettings; api: BookingApiLike; st: FlowState; dir?: string; recDir?: string }
+export interface FlowCtx {
+  ch: AgiChan; s: BookingSettings; api: BookingApiLike; st: FlowState; dir?: string; recDir?: string;
+  /** Named destination id from dialplan `book:<id>` → Set(BOOK_DEST) (Issabel custom_destination). */
+  bookDest?: string;
+}
 
 function tools({ ch, s, st, dir = BOOKING_SOUNDS }: FlowCtx) {
   const file = (f: string) => path.posix.join(dir, f);
@@ -288,22 +948,75 @@ async function finish(ctx: FlowCtx, run: () => Promise<void>) {
   }
 }
 
-/** Main-menu key 2. */
+/** Walk per-tenant booking IVR graph until a doctor is chosen; returns local doctor id or null. */
+export async function pickDoctorFromGraph(ctx: FlowCtx): Promise<string | null> {
+  const { s, st } = ctx;
+  const { play, ask, step } = tools(ctx);
+  const root = word(s.rootIvrId);
+  if (!root || !(s.bookingIvrs || []).length || !(s.doctors || []).length) return null;
+  let cur = root;
+  const seen = new Set<string>();
+  for (let depth = 0; depth < 20; depth++) {
+    if (seen.has(cur)) { st.error = 'ivr loop'; return null; }
+    seen.add(cur);
+    const ivr = (s.bookingIvrs || []).find(x => x.id === cur);
+    if (!ivr || !(ivr.opts || []).length) return null;
+    step('ivr', undefined, ivr.name || cur);
+    let digit = '';
+    for (let i = 0; ; i++) {
+      digit = await ask('pickDoc', MSG.chooseTime, 1);
+      if (digit === '*') throw new Back();
+      const opt = (ivr.opts || []).find(o => o.k === digit);
+      if (opt) {
+        step('ivrKey', digit, opt.dest);
+        const m = /^(ivr|doc):([A-Za-z0-9_-]+)$/.exec(opt.dest || '');
+        if (!m) { await play(MSG.wrongNumber); continue; }
+        if (m[1] === 'doc') return m[2];
+        cur = m[2];
+        break;
+      }
+      await play(MSG.wrongNumber);
+      if (i + 1 >= s.retries) throw new Done();
+    }
+  }
+  return null;
+}
+
+/** Apply a named booking destination (Issabel custom_destination equivalent) onto the call settings. */
+export function applyBookingDestination(s: BookingSettings, destLocalId: string): BookingSettings | null {
+  const ids = doctorApiIds(s, destLocalId);
+  if (!ids) return null;
+  return { ...s, doctorId: ids.doctorId, placeId: ids.placeId, kind: ids.kind };
+}
+
 export async function runBooking(ctx: FlowCtx) {
-  const { s, api, st, ch } = ctx;
+  const { st, ch } = ctx;
   const { play, step, ask, call } = tools(ctx);
   const callerMobile = normalizeMobile(ch.vars.callerid || '') || normalizeMobile(ch.vars.calleridname || '');
 
   await finish(ctx, async () => {
     st.kind = 'book';
+    // Primary path: IVR key → dest book:<id> → dialplan Sets BOOK_DEST → AGI applies the three API ids
+    let picked: string | null = word(ctx.bookDest) || null;
+    if (!picked) {
+      // Optional: nested booking IVRs if configured (legacy graph; not the main IVR path)
+      picked = await pickDoctorFromGraph(ctx);
+    }
+    if (picked) {
+      const next = applyBookingDestination(ctx.s, picked) || applyDoctorIds(ctx.s, picked);
+      ctx.s = next;
+      if (ctx.api instanceof BookingApi) ctx.api = new BookingApi(next);
+      const ids = doctorApiIds(next, picked);
+      if (ids) step('doctor', undefined, `${ids.name} · d=${ids.doctorId} o=${ids.placeId} s=${ids.kind}`);
+    }
     // «قبلاً توسط دکتر درمان شده‌اید؟» 1 = yes: the Mata app link by SMS, 2 = no: book a first visit
-    if (s.askTreated) {
+    if (ctx.s.askTreated) {
       let d = '';
       for (let i = 0; ; i++) {
         d = await ask('treated', MSG.treated, 1);
         if (d === '1' || d === '2') break;
         await play(MSG.wrongNumber);
-        if (i + 1 >= s.retries) throw new Done();
+        if (i + 1 >= ctx.s.retries) throw new Done();
       }
       if (d === '1') return mataLink();
     }
@@ -311,6 +1024,7 @@ export async function runBooking(ctx: FlowCtx) {
   });
 
   async function mataLink() {
+    const { api, s } = ctx;
     st.kind = 'mata';
     let mobile = callerMobile;
     for (let i = 0; !mobile; i++) {
@@ -331,10 +1045,11 @@ export async function runBooking(ctx: FlowCtx) {
   }
 
   async function book(): Promise<void> {
+    const { api, s } = ctx;
     const ft = await call('apiTimes', () => api.freeTimes(), r => (r ? r.days.reduce((a, d) => a + d.length, 0) + ' times · doctor ' + r.doctor : 'no schedule'));
     if (!ft || !ft.days.length) { st.result = 'no_slots'; await play(MSG.noTimes); return; }
     st.doctor = ft.doctor;
-    await play(MSG.firstVisit);
+    // Skip former test intro (mata/amiri_first_visit).
     // the first free time; 2 = the next time (on to the next day after the last), 3 = the next day, * = main menu
     let day = 0, idx = 0, bad = 0;
     for (;;) {
@@ -350,8 +1065,14 @@ export async function runBooking(ctx: FlowCtx) {
       await play(MSG.wrongNumber);
       if (++bad >= s.retries) throw new Done();
     }
-    const nat = await nationalCode();
-    if (nat === null) return book();
+    let nat = '';
+    if (ctx.s.askNationalCode !== false) {
+      const n = await nationalCode();
+      if (n === null) return book();
+      nat = n;
+    } else {
+      step('codeMeli', undefined, 'skipped');
+    }
     return confirmMobile(callerMobile, nat, true);
   }
 
@@ -362,7 +1083,7 @@ export async function runBooking(ctx: FlowCtx) {
       if (d === '*') return null;
       if (validNationalCode(d)) { st.natMasked = maskNat(d); st.nationalCode = d; return d; }
       await play(MSG.wrongCodeMeli);
-      if (i + 1 >= s.retries) throw new Done();
+      if (i + 1 >= ctx.s.retries) throw new Done();
     }
   }
 
@@ -370,16 +1091,22 @@ export async function runBooking(ctx: FlowCtx) {
     for (let bad = 0; ;) {
       if (!mobile) {
         const typed = await ask('enterMobile', MSG.enterMobile, 11);
-        if (typed === '*') { const n = await nationalCode(); if (n === null) return book(); nat = n; continue; }
+        if (typed === '*') {
+          if (ctx.s.askNationalCode === false) return book();
+          const n = await nationalCode(); if (n === null) return book(); nat = n; continue;
+        }
         mobile = normalizeMobile(typed);
         fromCaller = false;
-        if (!mobile) { await play(MSG.wrongMobile); if (++bad >= s.retries) throw new Done(); continue; }
+        if (!mobile) { await play(MSG.wrongMobile); if (++bad >= ctx.s.retries) throw new Done(); continue; }
       }
       // «شماره موبایل تماس‌گرفته‌شده … می‌باشد» 1 = confirm, 2 = another number, * = national code again
       await play(fromCaller ? MSG.mobileAuto : MSG.mobileIs, ...sayMobile(mobile));
       const d = await ask('mobileConfirm', MSG.mobileConfirm, 1, 4000);
       if (d === '1') return store(mobile, nat);
-      if (d === '*') { const n = await nationalCode(); if (n === null) return book(); nat = n; continue; }
+      if (d === '*') {
+        if (ctx.s.askNationalCode === false) return book();
+        const n = await nationalCode(); if (n === null) return book(); nat = n; continue;
+      }
       if (d !== '2') await play(MSG.wrongMobile);
       mobile = null;
     }
@@ -389,7 +1116,7 @@ export async function runBooking(ctx: FlowCtx) {
     st.mobile = mobile;
     step('mobile', undefined, mobile);
     const ts = Math.round(st.slotAt!.getTime() / 1000);
-    const r = await call('apiStore', () => api.store(mobile, st.doctor!, ts, nat), ans);
+    const r = await call('apiStore', () => ctx.api.store(mobile, st.doctor!, ts, nat), ans);
     if (!r.ok || !r.code) {
       st.result = r.errorCode === 1 ? 'duplicate' : 'not_booked'; st.error = r.message;
       await play(r.errorCode === 1 ? MSG.duplicate : MSG.notFound);
@@ -397,7 +1124,7 @@ export async function runBooking(ctx: FlowCtx) {
     }
     st.code = r.code; st.result = 'booked';
     await play(MSG.yourCode, ...sayCode(r.code), MSG.forDay, ...sayDate(st.slotAt!), MSG.stored);
-    if (s.survey) await survey();
+    if (ctx.s.survey) await survey();
     else throw new Done();
   }
 
@@ -407,7 +1134,7 @@ export async function runBooking(ctx: FlowCtx) {
       const d = await ask('survey', MSG.survey, 1);
       if (/^[1-5]$/.test(d)) { score = +d; break; }
       await play(MSG.surveyWrong);
-      if (i + 1 >= s.retries) throw new Done();
+      if (i + 1 >= ctx.s.retries) throw new Done();
     }
     st.survey = score;
     step('surveyScore', String(score));
@@ -416,7 +1143,7 @@ export async function runBooking(ctx: FlowCtx) {
     if (ctx.recDir) {
       const rel = `cc-svc/booking-${Date.now()}-${st.code}`;
       st.surveyRec = rel + '.wav';
-      await ch.recordFile(path.posix.join(ctx.recDir, rel), s.surveyMaxSec * 1000);
+      await ch.recordFile(path.posix.join(ctx.recDir, rel), ctx.s.surveyMaxSec * 1000);
       step('surveyRec', undefined, st.surveyRec);
     }
     await play(MSG.surveyBye);
@@ -580,18 +1307,25 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() { this.server?.close(); }
 
   async settings(tenantId?: string | null): Promise<BookingSettings> {
+    const wrap = (data: any): BookingSettings => {
+      const merged = { ...BOOKING_DEFAULTS, ...(data || {}) };
+      const graph = cleanBookingGraph(merged);
+      // Always keep booking traffic on-Neuron (rewrite SelakTeb / Mata / Mac hosts)
+      return { ...merged, ...graph, baseUrl: localizeBookingBaseUrl(String(merged.baseUrl || '')) };
+    };
     if (tenantId) {
       const r = await this.db.tenantConfig.findUnique({ where: { tenantId_key: { tenantId, key: 'booking' } } });
-      if (r) return { ...BOOKING_DEFAULTS, ...((r.data as any) || {}) };
-      // fall through to platform defaults if tenant has not configured yet
+      if (r) return wrap(r.data);
+      // No tenant booking row: URL default only — never inherit platform/demo user/pass into the form
+      return wrap(freshTenantBookingSettings());
     }
     const r = await this.db.configEntry.findUnique({ where: { key: 'booking' } });
-    return { ...BOOKING_DEFAULTS, ...((r?.data as any) || {}) };
+    return wrap(r?.data);
   }
 
   publicView(s: BookingSettings) {
     const { pass, ...rest } = s;
-    return { ...rest, hasPass: !!pass };
+    return { ...rest, hasPass: !!pass, graph: bookingGraphLayout(s) };
   }
 
   private async handle(ch: AgiChannel) {
@@ -611,8 +1345,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     }
     const s = await this.settings(resolvedTenant);
     const script = String(ch.vars.network_script || '').replace(/\/.*$/, '');
-    const st: FlowState = { kind: 'none', result: 'hangup', offered: 0, steps: [{ s: 'start', v: script, t: 0 }], t0 };
-    const ctx: FlowCtx = { ch, s, api: new BookingApi(s), st, recDir: env.monitorDir };
+    const bookDest = word(await v('BOOK_DEST'));
+    const st: FlowState = { kind: 'none', result: 'hangup', offered: 0, steps: [{ s: 'start', v: script + (bookDest ? ' dest=' + bookDest : ''), t: 0 }], t0 };
+    const ctx: FlowCtx = { ch, s, api: new BookingApi(s), st, recDir: env.monitorDir, bookDest: bookDest || undefined };
     if (!s.enabled) st.result = 'disabled';
     else {
       try {
@@ -644,20 +1379,23 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     const val = (k: keyof BookingSettings) => b[k] ?? cur[k];
     const code = (k: 'code' | 'trackCode') => String(val(k) || '').replace(/[^0-9*#]/g, '').slice(0, 8);
     const dest = (k: 'backDest' | 'fallback') => { const x = String(val(k) || ''); return x === 'book' || x === 'booktrack' ? '' : x; };
-    const baseUrl = String(val('baseUrl') || '').trim();
-    if (baseUrl && !/^https?:\/\/\S+$/i.test(baseUrl)) throw new BadRequestException('آدرس API باید با http:// یا https:// شروع شود');
+    const rawBase = String(val('baseUrl') || '').trim();
+    if (rawBase && !/^https?:\/\/\S+$/i.test(rawBase)) throw new BadRequestException('آدرس API باید با http:// یا https:// شروع شود');
+    const baseUrl = localizeBookingBaseUrl(rawBase);
+    const graph = cleanBookingGraph(b, cur);
     const next: BookingSettings = {
       enabled: !!val('enabled'), code: code('code'), trackCode: code('trackCode'),
       baseUrl, user: String(val('user') || '').trim(),
       pass: typeof b.pass === 'string' && b.pass ? b.pass : b.clearPass ? '' : cur.pass,
       apiTimeout: clamp(val('apiTimeout'), 3, 30, 12),
       doctorId: word(val('doctorId')), placeId: word(val('placeId')), kind: word(val('kind')) || '1',
-      askTreated: !!val('askTreated'), allowCancel: !!val('allowCancel'), survey: !!val('survey'), surveyMaxSec: clamp(val('surveyMaxSec'), 5, 120, 30),
+      askTreated: false, askNationalCode: val('askNationalCode') !== false, allowCancel: !!val('allowCancel'), survey: !!val('survey'), surveyMaxSec: clamp(val('surveyMaxSec'), 5, 120, 30),
       digitTimeout: clamp(val('digitTimeout'), 3, 20, 6), retries: clamp(val('retries'), 1, 5, 3),
       backDest: dest('backDest'), fallback: dest('fallback'),
       reminders: !!val('reminders'),
       remindToken: b.newToken ? randomBytes(24).toString('hex') : cur.remindToken || (val('reminders') ? randomBytes(24).toString('hex') : ''),
       remindRetries: clamp(val('remindRetries'), 0, 5, 2), remindRetryMin: clamp(val('remindRetryMin'), 5, 240, 60), remindRing: clamp(val('remindRing'), 20, 120, 60),
+      ...graph,
     };
     if (next.code && next.code === next.trackCode) throw new BadRequestException('کد نوبت‌دهی و کد پیگیری باید متفاوت باشند');
     const exts = Array.isArray(cfg.exts) ? cfg.exts : [];
@@ -687,16 +1425,59 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     return { ...this.publicView(next), applied };
   }
 
-  /** «تست اتصال»: the free times exactly as a call asks for them. */
-  async test() {
-    const s = await this.settings();
+  /**
+   * Probe appointment API with list_days (same as a live call).
+   * Accepts a defined doctor, or a بخش/مطب catalog id (fills the matching API field; other ids from a linked doctor or tenant defaults).
+   */
+  async test(tenantId?: string | null, opts?: string | {
+    doctorLocalId?: string;
+    sectionLocalId?: string;
+    officeLocalId?: string;
+  }) {
+    const o = typeof opts === 'string' ? { doctorLocalId: opts } : (opts || {});
+    let s = await this.settings(tenantId);
+    const label = { scope: 'defaults' as string, name: '' };
+
+    if (o.doctorLocalId) {
+      const ids = doctorApiIds(s, o.doctorLocalId);
+      if (!ids) {
+        return { ok: false, ms: 0, error: 'پزشک تعریف‌شده پیدا نشد یا بخش/مطب آن ناقص است', using: { doctorId: s.doctorId, placeId: s.placeId, kind: s.kind }, scope: 'doctor' };
+      }
+      s = { ...s, doctorId: ids.doctorId, placeId: ids.placeId, kind: ids.kind };
+      label.scope = 'doctor';
+      label.name = ids.name;
+    } else if (o.sectionLocalId) {
+      const sec = (s.sections || []).find(x => x.id === o.sectionLocalId);
+      if (!sec) return { ok: false, ms: 0, error: 'بخش پیدا نشد', using: { doctorId: s.doctorId, placeId: s.placeId, kind: s.kind }, scope: 'section' };
+      const linked = (s.doctors || []).find(d => d.sectionId === sec.id);
+      if (linked) s = applyDoctorIds(s, linked.id);
+      s = { ...s, kind: word(sec.apiId) || s.kind };
+      label.scope = 'section';
+      label.name = sec.label;
+    } else if (o.officeLocalId) {
+      const off = (s.offices || []).find(x => x.id === o.officeLocalId);
+      if (!off) return { ok: false, ms: 0, error: 'مطب پیدا نشد', using: { doctorId: s.doctorId, placeId: s.placeId, kind: s.kind }, scope: 'office' };
+      const linked = (s.doctors || []).find(d => d.officeId === off.id);
+      if (linked) s = applyDoctorIds(s, linked.id);
+      s = { ...s, placeId: word(off.apiId) || s.placeId };
+      label.scope = 'office';
+      label.name = off.label;
+    }
+
+    const using = { doctorId: s.doctorId, placeId: s.placeId, kind: s.kind };
     const t0 = Date.now();
     try {
       const ft = await new BookingApi(s).freeTimes();
-      if (!ft) return { ok: true, ms: Date.now() - t0, count: 0, days: 0, times: [] };
+      if (!ft) return { ok: true, ms: Date.now() - t0, count: 0, days: 0, times: [], using, scope: label.scope, name: label.name };
       const fmt = (t: number) => { const d = new Date(t * 1000); return jalaliDate(d) + ' ' + hhmm(d); };
-      return { ok: true, ms: Date.now() - t0, doctor: ft.doctor, days: ft.days.length, count: ft.days.reduce((a, d) => a + d.length, 0), times: ft.days.flat().slice(0, 4).map(fmt) };
-    } catch (e) { return { ok: false, ms: Date.now() - t0, error: (e as Error).message }; }
+      return {
+        ok: true, ms: Date.now() - t0, doctor: ft.doctor, days: ft.days.length,
+        count: ft.days.reduce((a, d) => a + d.length, 0), times: ft.days.flat().slice(0, 4).map(fmt),
+        using, scope: label.scope, name: label.name,
+      };
+    } catch (e) {
+      return { ok: false, ms: Date.now() - t0, error: (e as Error).message, using, scope: label.scope, name: label.name };
+    }
   }
 
   /** The booking system asks for a reminder / cancellation call (instead of SSH to Issabel and cal_fire.php). */
@@ -718,6 +1499,48 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
   }
 
   soundsReady() { return fs.existsSync(path.join(BOOKING_SOUNDS, MSG.treated + '.wav')); }
+
+  /**
+   * Fetch full بخش / مطب / پزشک list from the tenant's configured booking baseUrl
+   * (always localized — SelakTeb/Mata/Mac rewrite to on-Neuron stub).
+   */
+  async remoteCatalog(kind: RemoteCatalogKind, tenantId?: string | null) {
+    if (!['sections', 'offices', 'physicians'].includes(kind)) {
+      throw new BadRequestException('نوع کاتالوگ نامعتبر است');
+    }
+    const s = await this.settings(tenantId);
+    const t0 = Date.now();
+    try {
+      const items = await new BookingApi(s).listCatalog(kind);
+      const local =
+        kind === 'sections' ? (s.sections || [])
+        : kind === 'offices' ? (s.offices || [])
+        : (s.physicians || []);
+      const have = new Set(local.map((x) => word(x.apiId)).filter(Boolean));
+      return {
+        ok: true,
+        kind,
+        ms: Date.now() - t0,
+        baseUrl: s.baseUrl,
+        count: items.length,
+        items: items.map((it) => ({
+          apiId: it.apiId,
+          label: it.label,
+          exists: have.has(it.apiId),
+        })),
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        kind,
+        ms: Date.now() - t0,
+        baseUrl: s.baseUrl,
+        count: 0,
+        items: [] as { apiId: string; label: string; exists: boolean }[],
+        error: (e as Error).message,
+      };
+    }
+  }
 }
 
 @Perm('vbook')
@@ -757,7 +1580,21 @@ export class BookingController {
 
   @Perm('vbook', 'edit')
   @Post('test')
-  test() { return this.booking.test(); }
+  test(@Body() b: any, @CurrentUser() me: Me) {
+    return this.booking.test(me.tenantId, {
+      doctorLocalId: b?.doctorLocalId ? String(b.doctorLocalId) : undefined,
+      sectionLocalId: b?.sectionLocalId ? String(b.sectionLocalId) : undefined,
+      officeLocalId: b?.officeLocalId ? String(b.officeLocalId) : undefined,
+    });
+  }
+
+  /** Bulk-import preview: full list from local booking software connection (configured baseUrl only). */
+  @Perm('vbook', 'edit')
+  @Get('catalog/remote/:kind')
+  remoteCatalog(@Param('kind') kind: string, @CurrentUser() me: Me) {
+    const k = String(kind || '') as RemoteCatalogKind;
+    return this.booking.remoteCatalog(k, me.tenantId);
+  }
 
   /** Called by the booking system (token in X-Booking-Token); queues the reminder / cancellation call. */
   @Public()

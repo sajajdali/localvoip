@@ -35,7 +35,7 @@
 <div sc-camel-on-click="{{ nav.closeVoip }}" style="position:fixed;inset:0;z-index:1"></div>
 <div style="position:absolute;top:100%;left:0;z-index:2;margin-top:6px;width:min(1000px,calc(100vw - 32px));background:#fff;color:#16213A;border:1px solid #E3E8EF;border-radius:20px;box-shadow:0 30px 60px -20px rgba(11,37,69,.35);display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 18px;padding:18px">
 <div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:11px;font-weight:700;color:#0E7C7B;padding:0 12px 6px">زیرساخت تلفن</div>
-<sc-if value="{{ can.vext }}"><button sc-camel-on-click="{{ nav.vext.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vext.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت داخلی‌ها</span><span style="font-size:11px;color:#5B6B82">داخلی‌ها، وضعیت اتصال، ضبط و صندوق صوتی</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vext.count }}</span></button></sc-if><sc-if value="{{ can.vtrunk }}"><button sc-camel-on-click="{{ nav.vtrunk.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vtrunk.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت ترانک‌ها</span><span style="font-size:11px;color:#5B6B82">خطوط اپراتور و وضعیت رجیستر</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vtrunk.count }}</span></button></sc-if><sc-if value="{{ can.vqueue }}"><button sc-camel-on-click="{{ nav.vqueue.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vqueue.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت صف‌ها</span><span style="font-size:11px;color:#5B6B82">صف‌های انتظار و اعضای هر صف</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vqueue.count }}</span></button></sc-if><sc-if value="{{ can.vivr }}"><button sc-camel-on-click="{{ nav.vivr.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vivr.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت IVR‌ها</span><span style="font-size:11px;color:#5B6B82">منوهای صوتی و کلیدهای هر منو</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vivr.count }}</span></button></sc-if><sc-if value="{{ can.vsound }}"><button sc-camel-on-click="{{ nav.vsound.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vsound.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت صداها</span><span style="font-size:11px;color:#5B6B82">پیام‌ها و آهنگ‌های انتظار</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vsound.count }}</span></button></sc-if>
+<sc-if value="{{ can.vext }}"><button sc-camel-on-click="{{ nav.vext.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vext.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت داخلی‌ها</span><span style="font-size:11px;color:#5B6B82">داخلی‌ها، وضعیت اتصال، ضبط و صندوق صوتی</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vext.count }}</span></button></sc-if><sc-if value="{{ can.vtrunk }}"><button sc-camel-on-click="{{ nav.vtrunk.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vtrunk.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت ترانک‌ها</span><span style="font-size:11px;color:#5B6B82">خطوط اپراتور و وضعیت رجیستر</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vtrunk.count }}</span></button></sc-if><sc-if value="{{ can.vqueue }}"><button sc-camel-on-click="{{ nav.vqueue.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vqueue.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت صف‌ها</span><span style="font-size:11px;color:#5B6B82">صف‌های انتظار و اعضای هر صف</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vqueue.count }}</span></button></sc-if><sc-if value="{{ can.vivr }}"><button sc-camel-on-click="{{ nav.vivr.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vivr.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت IVR‌ها</span><span style="font-size:11px;color:#5B6B82">منوهای صوتی و کلیدهای هر منو</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vivr.count }}</span></button></sc-if><sc-if value="{{ can.vbook }}"><button sc-camel-on-click="{{ nav.vbook.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vbook.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">نوبت‌دهی</span><span style="font-size:11px;color:#5B6B82">مقاصد نوبت، بخش، مطب و پزشک برای IVR</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vbook.count }}</span></button></sc-if><sc-if value="{{ can.vsound }}"><button sc-camel-on-click="{{ nav.vsound.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vsound.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مدیریت صداها</span><span style="font-size:11px;color:#5B6B82">پیام‌ها و آهنگ‌های انتظار</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vsound.count }}</span></button></sc-if>
 </div>
 <div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:11px;font-weight:700;color:#0E7C7B;padding:0 12px 6px">مسیریابی تماس</div>
 <sc-if value="{{ can.vroute }}"><button sc-camel-on-click="{{ nav.vroute.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vroute.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مسیرهای ورودی</span><span style="font-size:11px;color:#5B6B82">هر شماره به کدام IVR یا صف برود</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vroute.count }}</span></button></sc-if><sc-if value="{{ can.vout }}"><button sc-camel-on-click="{{ nav.vout.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vout.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">مسیرهای خروجی</span><span style="font-size:11px;color:#5B6B82">تماس‌های بیرونی از کدام خط بروند</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vout.count }}</span></button></sc-if><sc-if value="{{ can.vtime }}"><button sc-camel-on-click="{{ nav.vtime.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vtime.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">شرایط و گروه‌های زمانی</span><span style="font-size:11px;color:#5B6B82">ساعت کاری، تعطیلات و شب</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vtime.count }}</span></button></sc-if><sc-if value="{{ can.vring }}"><button sc-camel-on-click="{{ nav.vring.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vring.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">گروه زنگ</span><span style="font-size:11px;color:#5B6B82">زنگ همزمان یا پشت‌سرهم چند داخلی</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vring.count }}</span></button></sc-if><sc-if value="{{ can.vfollow }}"><button sc-camel-on-click="{{ nav.vfollow.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vfollow.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">دنبال‌کردن تماس</span><span style="font-size:11px;color:#5B6B82">انتقال به موبایل در صورت پاسخ ندادن</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vfollow.count }}</span></button></sc-if><sc-if value="{{ can.vblack }}"><button sc-camel-on-click="{{ nav.vblack.go }}" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;text-align:right;border:none;background:{{ nav.vblack.sbg }};padding:10px 12px;border-radius:12px;cursor:pointer;font-family:inherit;width:100%" style-hover="background:#F3F5F8"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:#0B2545">لیست سیاه</span><span style="font-size:11px;color:#5B6B82">مسدود کردن شماره‌های مزاحم</span></span><span style="font-size:11px;color:#5B6B82;font-weight:600">{{ nav.vblack.count }}</span></button></sc-if>
@@ -52,7 +52,7 @@
   <div style="background:rgba(255,255,255,.85);backdrop-filter:blur(6px);border-bottom:1px solid #E3E8EF;position:relative;z-index:20">
     <div class="cc-sub" style="max-width:1440px;margin:0 auto;padding:0 28px;display:flex;flex-wrap:wrap;gap:2px;align-items:center">
       <span style="font-size:11px;font-weight:700;color:#0E7C7B;padding-left:10px;white-space:nowrap">تنظیمات VoIP</span>
-      <sc-if value="{{ can.vext }}"><button sc-camel-on-click="{{ nav.vext.go }}" style="border:none;background:transparent;color:{{ nav.vext.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vext.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">داخلی‌ها</button></sc-if><sc-if value="{{ can.vtrunk }}"><button sc-camel-on-click="{{ nav.vtrunk.go }}" style="border:none;background:transparent;color:{{ nav.vtrunk.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vtrunk.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">ترانک‌ها</button></sc-if><sc-if value="{{ can.vqueue }}"><button sc-camel-on-click="{{ nav.vqueue.go }}" style="border:none;background:transparent;color:{{ nav.vqueue.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vqueue.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">صف‌ها</button></sc-if><sc-if value="{{ can.vivr }}"><button sc-camel-on-click="{{ nav.vivr.go }}" style="border:none;background:transparent;color:{{ nav.vivr.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vivr.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">IVR</button></sc-if><sc-if value="{{ can.vsound }}"><button sc-camel-on-click="{{ nav.vsound.go }}" style="border:none;background:transparent;color:{{ nav.vsound.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vsound.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">صداها</button></sc-if><span style="width:1px;height:18px;background:#E3E8EF;margin:0 8px;flex-shrink:0"></span><sc-if value="{{ can.vroute }}"><button sc-camel-on-click="{{ nav.vroute.go }}" style="border:none;background:transparent;color:{{ nav.vroute.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vroute.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">مسیرهای ورودی</button></sc-if><sc-if value="{{ can.vout }}"><button sc-camel-on-click="{{ nav.vout.go }}" style="border:none;background:transparent;color:{{ nav.vout.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vout.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">مسیرهای خروجی</button></sc-if><sc-if value="{{ can.vtime }}"><button sc-camel-on-click="{{ nav.vtime.go }}" style="border:none;background:transparent;color:{{ nav.vtime.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vtime.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">شرایط زمانی</button></sc-if><sc-if value="{{ can.vring }}"><button sc-camel-on-click="{{ nav.vring.go }}" style="border:none;background:transparent;color:{{ nav.vring.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vring.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">گروه زنگ</button></sc-if><sc-if value="{{ can.vfollow }}"><button sc-camel-on-click="{{ nav.vfollow.go }}" style="border:none;background:transparent;color:{{ nav.vfollow.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vfollow.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">دنبال‌کردن</button></sc-if><sc-if value="{{ can.vblack }}"><button sc-camel-on-click="{{ nav.vblack.go }}" style="border:none;background:transparent;color:{{ nav.vblack.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vblack.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">لیست سیاه</button></sc-if><span style="width:1px;height:18px;background:#E3E8EF;margin:0 8px;flex-shrink:0"></span><sc-if value="{{ can.vbackup }}"><button sc-camel-on-click="{{ nav.vbackup.go }}" style="border:none;background:transparent;color:{{ nav.vbackup.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vbackup.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">بکاپ</button></sc-if>
+      <sc-if value="{{ can.vext }}"><button sc-camel-on-click="{{ nav.vext.go }}" style="border:none;background:transparent;color:{{ nav.vext.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vext.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">داخلی‌ها</button></sc-if><sc-if value="{{ can.vtrunk }}"><button sc-camel-on-click="{{ nav.vtrunk.go }}" style="border:none;background:transparent;color:{{ nav.vtrunk.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vtrunk.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">ترانک‌ها</button></sc-if><sc-if value="{{ can.vqueue }}"><button sc-camel-on-click="{{ nav.vqueue.go }}" style="border:none;background:transparent;color:{{ nav.vqueue.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vqueue.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">صف‌ها</button></sc-if><sc-if value="{{ can.vivr }}"><button sc-camel-on-click="{{ nav.vivr.go }}" style="border:none;background:transparent;color:{{ nav.vivr.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vivr.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">IVR</button></sc-if><sc-if value="{{ can.vbook }}"><button sc-camel-on-click="{{ nav.vbook.go }}" style="border:none;background:transparent;color:{{ nav.vbook.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vbook.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">نوبت‌دهی</button></sc-if><sc-if value="{{ can.vsound }}"><button sc-camel-on-click="{{ nav.vsound.go }}" style="border:none;background:transparent;color:{{ nav.vsound.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vsound.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">صداها</button></sc-if><span style="width:1px;height:18px;background:#E3E8EF;margin:0 8px;flex-shrink:0"></span><sc-if value="{{ can.vroute }}"><button sc-camel-on-click="{{ nav.vroute.go }}" style="border:none;background:transparent;color:{{ nav.vroute.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vroute.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">مسیرهای ورودی</button></sc-if><sc-if value="{{ can.vout }}"><button sc-camel-on-click="{{ nav.vout.go }}" style="border:none;background:transparent;color:{{ nav.vout.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vout.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">مسیرهای خروجی</button></sc-if><sc-if value="{{ can.vtime }}"><button sc-camel-on-click="{{ nav.vtime.go }}" style="border:none;background:transparent;color:{{ nav.vtime.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vtime.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">شرایط زمانی</button></sc-if><sc-if value="{{ can.vring }}"><button sc-camel-on-click="{{ nav.vring.go }}" style="border:none;background:transparent;color:{{ nav.vring.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vring.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">گروه زنگ</button></sc-if><sc-if value="{{ can.vfollow }}"><button sc-camel-on-click="{{ nav.vfollow.go }}" style="border:none;background:transparent;color:{{ nav.vfollow.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vfollow.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">دنبال‌کردن</button></sc-if><sc-if value="{{ can.vblack }}"><button sc-camel-on-click="{{ nav.vblack.go }}" style="border:none;background:transparent;color:{{ nav.vblack.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vblack.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">لیست سیاه</button></sc-if><span style="width:1px;height:18px;background:#E3E8EF;margin:0 8px;flex-shrink:0"></span><sc-if value="{{ can.vbackup }}"><button sc-camel-on-click="{{ nav.vbackup.go }}" style="border:none;background:transparent;color:{{ nav.vbackup.sfg }};padding:13px 10px 11px;border-bottom:2.5px solid {{ nav.vbackup.ul }};font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;font-family:inherit">بکاپ</button></sc-if>
     </div>
   </div>
 </sc-if>
@@ -4171,7 +4171,7 @@
 <div style="position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:26px 28px;border-radius:24px;background:linear-gradient(120deg,#FFFFFF 0%,#EEF8F7 55%,#E2ECFA 100%);border:1px solid #E3E8EF;box-shadow:0 18px 40px -28px rgba(11,37,69,.35);width:100%;flex:1 1 100%"><span style="position:absolute;left:-60px;top:-80px;width:260px;height:260px;border-radius:50%;border:34px solid rgba(14,124,123,.07);pointer-events:none"></span>
 <div style="min-width:0;position:relative;flex:1 1 320px">
 <div style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#0A5C5B;background:#E3F2F1;border:1px solid #C7E6E3;padding:3px 11px;border-radius:999px;margin-bottom:8px;white-space:nowrap;width:max-content;max-width:100%">تنظیمات</div><h1 style="margin:0;font-family:'Noto Kufi Arabic',sans-serif;font-size:22px;font-weight:700;color:#0B2545;line-height:1.55">پیامک</h1>
-<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">دکمه‌های پیامک در هر تماس (کارت تماس‌گیرنده، جزئیات تماس، پرونده و پیام صوتی) نمایش داده می‌شوند. هر قالب برای هر تماس فقط یک بار ارسال می‌شود. ارسال از پنل SHSMS و با الگوهای تعریف‌شده در همان پنل انجام می‌شود.</div>
+<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">کلید API حساب SHSMS را اینجا یک‌بار وارد کنید؛ برای پیامک تماس‌ها و تبدیل گفتار (سرویس SHSMS در هوش مصنوعی) مشترک است. هر قالب برای هر تماس فقط یک بار ارسال می‌شود.</div>
 </div>
 <div style="display:flex;gap:8px">
 <sc-if value="{{ sm.dirty }}">
@@ -4206,22 +4206,24 @@
 <div style="background:{{ sm.statusBg }};color:{{ sm.statusFg }};border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600">{{ sm.status }}</div>
 </div>
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22)">
-<div style="font-weight:700;font-size:15px">اتصال به پنل SHSMS</div>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">توکن API (Bearer)<input type="password" autocomplete="off" value="{{ sm.token }}" sc-camel-on-change="{{ sm.setToken }}" placeholder="{{ sm.tokenHint }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 11px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr">
+<div style="font-weight:700;font-size:15px">کلید SHSMS</div>
+<div style="font-size:12px;color:#5B6B82;line-height:1.8;margin-top:-4px">یک کلید برای پیامک تماس‌ها و تبدیل گفتار هوش مصنوعی. از پنل SHSMS همین مستأجر بگیرید.</div>
+<div style="background:{{ sm.keyStatusBg }};color:{{ sm.keyStatusFg }};border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600">{{ sm.keyStatus }}</div>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">کلید API<input type="password" autocomplete="off" value="{{ sm.token }}" sc-camel-on-change="{{ sm.setToken }}" placeholder="{{ sm.tokenHint }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 11px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;box-sizing:border-box">
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">حداکثر زمان انتظار برای پاسخ (ثانیه)<input type="number" min="5" max="30" value="{{ sm.timeout }}" sc-camel-on-change="{{ sm.setTimeout }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 11px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مهلت پاسخ پیامک (ثانیه)<input type="number" min="5" max="30" value="{{ sm.timeout }}" sc-camel-on-change="{{ sm.setTimeout }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 11px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;box-sizing:border-box">
 </label>
 <div style="display:flex;align-items:center;gap:10px;background:#F7F9FC;border-radius:12px;padding:10px 12px">
-<div style="flex:1;font-size:12px;color:#3A4A63">اعتبار حساب<sc-if value="{{ sm.hasBalance }}">
+<div style="flex:1;font-size:12px;color:#3A4A63;min-width:0">اعتبار حساب<sc-if value="{{ sm.hasBalance }}">
 <div style="font-size:20px;font-weight:800;color:#16213A;margin-top:2px">{{ sm.balance }}</div>
 </sc-if>
 <sc-if value="{{ sm.hasPkg }}">
 <div style="font-size:11px;color:#5B6B82;margin-top:2px">{{ sm.pkg }}</div>
 </sc-if>
 </div>
-<button sc-camel-on-click="{{ sm.checkBalance }}" style="border:1px solid #E3E8EF;background:#fff;color:#3A4A63;padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">{{ sm.balText }}</button>
+<button sc-camel-on-click="{{ sm.checkBalance }}" style="border:1px solid #E3E8EF;background:#fff;color:#3A4A63;padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0">{{ sm.balText }}</button>
 </div>
-<div style="font-size:11px;color:#7A889C;line-height:1.8">آدرس: shsms.ir/api/v1/sendms · توکن فقط روی سرور نگهداری می‌شود و در مرورگر نمایش داده نمی‌شود. برای ذخیره توکن جدید، «ذخیره تنظیمات» را بزنید.</div>
+<div style="font-size:11px;color:#7A889C;line-height:1.8">کلید فقط روی سرور می‌ماند و در هوش مصنوعی دوباره وارد نمی‌شود. برای تعویض، کلید جدید را بنویسید و ذخیره کنید.</div>
 </div>
 </div>
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:22px;padding:18px 20px;display:flex;flex-direction:column;gap:10px">
@@ -6754,7 +6756,7 @@
 <div style="display:flex;flex-direction:column;gap:20px">
 <div style="position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:26px 28px;border-radius:24px;background:linear-gradient(120deg,#FFFFFF 0%,#EEF8F7 55%,#E2ECFA 100%);border:1px solid #E3E8EF;box-shadow:0 18px 40px -28px rgba(11,37,69,.35);width:100%;flex:1 1 100%"><span style="position:absolute;left:-60px;top:-80px;width:260px;height:260px;border-radius:50%;border:34px solid rgba(14,124,123,.07);pointer-events:none"></span><div style="min-width:0;position:relative;flex:1 1 320px">
 <div style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#0A5C5B;background:#E3F2F1;border:1px solid #C7E6E3;padding:3px 11px;border-radius:999px;margin-bottom:8px;white-space:nowrap;width:max-content;max-width:100%">تنظیمات</div><h1 style="margin:0;font-family:'Noto Kufi Arabic',sans-serif;font-size:22px;font-weight:700;color:#0B2545;line-height:1.55">نوبت‌دهی تلفنی</h1>
-<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:780px;line-height:1.9">همان سناریوی نوبت‌دهی سرور قبلی (دکتر امیری) با همان صداها و سامانه ماتا: <b>ثبت نوبت</b> (بیمار قبلی لینک اپلیکیشن ماتا را پیامک می‌گیرد؛ بیمار جدید اولین زمان خالی را می‌شنود — ۱ تأیید، ۲ زمان بعدی، ۳ روز بعد —، کد ملی و موبایل را تأیید می‌کند و کد پیگیری و نظرسنجی می‌گیرد)، <b>پیگیری</b> (کد ملی و کد پیگیری، اعلام زمان و لغو با کلید ۱) و <b>تماس یادآوری</b> روز قبل از نوبت (۱ تأیید، ۵ لغو).</div>
+<div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:780px;line-height:1.9">سناریوی نوبت‌دهی تلفنی با صداهای ضبط‌شده و اتصال به سامانه نوبت‌دهی مستأجر: <b>ثبت نوبت</b> (بیمار قبلی لینک اپلیکیشن ماتا را پیامک می‌گیرد؛ بیمار جدید اولین زمان خالی را می‌شنود — ۱ تأیید، ۲ زمان بعدی، ۳ روز بعد —، کد ملی و موبایل را تأیید می‌کند و کد پیگیری و نظرسنجی می‌گیرد)، <b>پیگیری</b> (کد ملی و کد پیگیری، اعلام زمان و لغو با کلید ۱) و <b>تماس یادآوری</b> روز قبل از نوبت (۱ تأیید، ۵ لغو).</div>
 </div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px">
 <sc-for list="{{ bk2.kpis }}" as="k">
@@ -6802,14 +6804,16 @@
 </div>
 </div>
 <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-<div style="background:#fff;border:1px solid #E3E8EF;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px;flex:1 1 360px;min-width:0">
-<div style="font-weight:700;font-size:15px">اتصال به سامانه نوبت‌دهی (ماتا)</div>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">آدرس پایه API<input type="text" value="{{ bk2.f.baseUrl }}" sc-camel-on-change="{{ bk2.set.baseUrl }}" placeholder="https://app.mata-app.com/api/v1/voip" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+<div id="bkg-software-link" style="background:#fff;border:1px solid #E3E8EF;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px;flex:1 1 360px;min-width:0">
+<div style="font-weight:700;font-size:15px">اتصال به نرم‌افزار</div>
+<div style="font-size:12px;color:#9FB0C8;line-height:1.7">سامانهٔ نوبت مستأجر: آدرس دامنه، نام کاربری و رمز. برای انتخاب پزشک/بخش/مطب آماده، از لینک زیر استفاده کنید تا شناسه اشتباه دستی وارد نشود.</div>
+<button sc-camel-on-click="{{ bk2.goReadyTriples }}" style="align-self:flex-start;background:#E3F2F1;border:1px solid #C7E6E3;color:#0A5C5B;padding:10px 14px;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">ترکیب‌های آماده برای نوبت تلفنی ←</button>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">آدرس دامنه سامانه نوبت‌دهی (URL)<input type="text" value="{{ bk2.f.baseUrl }}" sc-camel-on-change="{{ bk2.set.baseUrl }}" placeholder="https://example.com/api/v1/voip" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">نام کاربری<input type="text" value="{{ bk2.f.user }}" sc-camel-on-change="{{ bk2.set.user }}" placeholder="" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">نام کاربری سامانه نوبت‌دهی<input type="text" value="{{ bk2.f.user }}" sc-camel-on-change="{{ bk2.set.user }}" placeholder="" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">رمز<input type="password" value="{{ bk2.f.pass }}" sc-camel-on-change="{{ bk2.set.pass }}" placeholder="{{ bk2.passPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">رمز سامانه نوبت‌دهی<input type="password" value="{{ bk2.f.pass }}" sc-camel-on-change="{{ bk2.set.pass }}" placeholder="{{ bk2.passPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
 </div>
 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
@@ -6834,16 +6838,7 @@
 </div>
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px;flex:1 1 320px;min-width:0">
 <div style="font-weight:700;font-size:15px">سناریوی تماس</div>
-<div style="display:flex;align-items:center;gap:12px;border:1px solid #E3E8EF;border-radius:14px;padding:12px 14px">
-<div style="flex:1">
-<div style="font-size:13px;font-weight:700">سؤال «قبلاً توسط دکتر درمان شده‌اید؟»</div>
-<div style="font-size:11px;color:#7A889C;margin-top:2px;line-height:1.7">کلید ۱: لینک اپلیکیشن ماتا پیامک می‌شود؛ کلید ۲: ثبت نوبت ویزیت اول</div>
-</div>
-<button sc-camel-on-click="{{ bk2.togTreated }}" style="width:42px;height:24px;border-radius:99px;border:none;background:{{ bk2.treatedT.bg }};display:flex;justify-content:{{ bk2.treatedT.j }};align-items:center;padding:3px;cursor:pointer;flex-shrink:0">
-<span style="width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)">
-</span>
-</button>
-</div>
+<div style="display:flex;align-items:center;gap:12px;border:1px solid #E3E8EF;border-radius:14px;padding:12px 14px"><div style="flex:1"><div style="font-size:13px;font-weight:700">آیا می‌خواهید کد ملی پرسیده شود؟</div><div style="font-size:11px;color:#7A889C;margin-top:2px;line-height:1.7">اگر روشن باشد، AGI در سناریوی نوبت‌دهی کد ملی را می‌پرسد و اعتبارسنجی می‌کند</div></div><button sc-camel-on-click="{{ bk2.togNational }}" style="width:42px;height:24px;border-radius:99px;border:none;background:{{ bk2.nationalT.bg }};display:flex;justify-content:{{ bk2.nationalT.j }};align-items:center;padding:3px;cursor:pointer;flex-shrink:0"><span style="width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)"></span></button></div>
 <div style="display:flex;align-items:center;gap:12px;border:1px solid #E3E8EF;border-radius:14px;padding:12px 14px">
 <div style="flex:1">
 <div style="font-size:13px;font-weight:700">لغو نوبت در پیگیری</div>
@@ -6874,6 +6869,7 @@
 </div>
 </div>
 </div>
+{{ bk2.graphEl }}
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px">
 <div style="display:flex;align-items:center;gap:12px">
 <div style="flex:1">
@@ -6965,6 +6961,7 @@
 </span>
 </button>
 </div>
+<sc-if value="{{ ai2.showAiProviders }}">
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
 <div style="display:flex;align-items:center;gap:12px;border:1px solid #E3E8EF;border-radius:14px;padding:12px 14px">
 <div style="flex:1;font-size:13px;font-weight:700">پیام‌های صوتی</div>
@@ -6986,7 +6983,12 @@
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">حداقل مدت فایل برای تحلیل (ثانیه)<input type="number" value="{{ ai2.f.minSeconds }}" sc-camel-on-change="{{ ai2.set.minSeconds }}" placeholder="" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%">
 </label>
 </div>
+</sc-if>
+<sc-if value="{{ ai2.hideAiProviders }}">
+<div style="font-size:12px;color:#5B6B82;line-height:1.8;background:#F7F9FC;border-radius:12px;padding:10px 14px">تحلیل خودکار خاموش است؛ تبدیل گفتار و تنظیمات مدل نمایش داده نمی‌شوند و روی تماس‌های جدید اجرا نمی‌شوند.</div>
+</sc-if>
 </div>
+<sc-if value="{{ ai2.showAiProviders }}">
 <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px;flex:1 1 340px;min-width:0">
 <div style="display:flex;align-items:center;gap:10px">
@@ -6994,20 +6996,52 @@
 <div style="font-weight:700;font-size:15px">تبدیل گفتار به متن</div>
 </div>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">سرویس<sc-raw-select value="{{ ai2.f.sttProvider }}" sc-camel-on-change="{{ ai2.set.sttProvider }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%">
+<option value="shsms">SHSMS (پیش‌فرض)</option>
 <option value="openai">سازگار با OpenAI (Whisper و مشابه)</option>
 <option value="custom">سرویس اختصاصی (آدرس کامل)</option>
 <option value="none">خاموش</option>
 </sc-raw-select>
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">{{ ai2.sttUrlLabel }}<input value="{{ ai2.f.sttUrl }}" sc-camel-on-change="{{ ai2.set.sttUrl }}" placeholder="https://api.openai.com/v1" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">{{ ai2.sttUrlLabel }}<input value="{{ ai2.f.sttUrl }}" sc-camel-on-change="{{ ai2.set.sttUrl }}" placeholder="{{ ai2.sttUrlPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;box-sizing:border-box">
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">کلید / توکن<input type="password" value="{{ ai2.f.sttKey }}" sc-camel-on-change="{{ ai2.set.sttKey }}" placeholder="{{ ai2.sttKeyPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+<sc-if value="{{ ai2.shsmsKeyOk }}">
+<div style="background:#eef5e3;color:#3d6a0c;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+<span style="min-width:0;flex:1 1 160px">{{ ai2.shsmsKeyStatus }}</span>
+<button type="button" sc-camel-on-click="{{ ai2.goSmsSettings }}" style="border:1px solid #cfe3b8;background:#fff;color:#3d6a0c;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0">تغییر کلید</button>
+</div>
+</sc-if>
+<sc-if value="{{ ai2.shsmsKeyMissing }}">
+<div style="background:#fcf3e0;color:#8a5a00;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600;display:flex;flex-direction:column;gap:10px">
+<div>{{ ai2.shsmsKeyStatus }}</div>
+<button type="button" sc-camel-on-click="{{ ai2.goSmsSettings }}" style="align-self:flex-start;border:1px solid #e8d4a8;background:#fff;color:#8a5a00;padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">رفتن به تنظیمات پیامک</button>
+</div>
+</sc-if>
+<sc-if value="{{ ai2.showSttKeyField }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">{{ ai2.sttKeyLabel }}<input type="password" value="{{ ai2.f.sttKey }}" sc-camel-on-change="{{ ai2.set.sttKey }}" placeholder="{{ ai2.sttKeyPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;box-sizing:border-box">
 </label>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مدل<input value="{{ ai2.f.sttModel }}" sc-camel-on-change="{{ ai2.set.sttModel }}" placeholder="gpt-transcribe" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+</sc-if>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
+<sc-if value="{{ ai2.isSttShsms }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مدل
+<div style="display:flex;gap:8px;align-items:stretch">
+<sc-raw-select value="{{ ai2.f.sttModel }}" sc-camel-on-change="{{ ai2.set.sttModel }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;flex:1 1 auto">
+<option value="">{{ ai2.shsmsModelsPlaceholder }}</option>
+<sc-for list="{{ ai2.shsmsModelOptions }}" as="m">
+<option value="{{ m.name }}">{{ m.label }}</option>
+</sc-for>
+</sc-raw-select>
+<button type="button" sc-camel-on-click="{{ ai2.reloadShsmsModels }}" style="border:1px solid #E3E8EF;background:#fff;color:#5B6B82;padding:0 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0">{{ ai2.shsmsModelsBtn }}</button>
+</div>
 </label>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">زبان<input value="{{ ai2.f.sttLanguage }}" sc-camel-on-change="{{ ai2.set.sttLanguage }}" placeholder="fa" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+</sc-if>
+<sc-if value="{{ ai2.showSttModelInput }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مدل<input value="{{ ai2.f.sttModel }}" sc-camel-on-change="{{ ai2.set.sttModel }}" placeholder="{{ ai2.sttModelPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;box-sizing:border-box">
 </label>
+</sc-if>
+<sc-if value="{{ ai2.showSttLanguage }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">زبان<input value="{{ ai2.f.sttLanguage }}" sc-camel-on-change="{{ ai2.set.sttLanguage }}" placeholder="fa" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;box-sizing:border-box">
+</label>
+</sc-if>
 </div>
 <sc-if value="{{ ai2.isSttOpenai }}">
 <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -7015,6 +7049,10 @@
 <button sc-camel-on-click="{{ m.pick }}" style="border:1px solid {{ m.bd }};background:{{ m.bg }};color:{{ m.fg }};padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">{{ m.label }}</button>
 </sc-for>
 </div>
+</sc-if>
+<sc-if value="{{ ai2.isSttShsms }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">دستور تبدیل (اختیاری)<textarea value="{{ ai2.f.sttPrompt }}" sc-camel-on-change="{{ ai2.set.sttPrompt }}" rows="2" placeholder="این فایل صوتی را به متن فارسی تبدیل کن" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;resize:vertical;line-height:1.7"></textarea>
+</label>
 </sc-if>
 <div style="font-size:12px;color:#5B6B82;line-height:1.8">{{ ai2.sttHelp }}</div>
 </div>
@@ -7024,36 +7062,70 @@
 <div style="font-weight:700;font-size:15px">تحلیل متن (دسته‌بندی و خلاصه)</div>
 </div>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">سرویس<sc-raw-select value="{{ ai2.f.llmProvider }}" sc-camel-on-change="{{ ai2.set.llmProvider }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%">
+<option value="shsms">SHSMS (پیش‌فرض)</option>
 <option value="openai">سازگار با OpenAI</option>
 <option value="claude">Claude (Anthropic)</option>
 <option value="keywords">تحلیل داخلی با کلیدواژه (بدون سرویس خارجی)</option>
 </sc-raw-select>
 </label>
+<sc-if value="{{ ai2.llmShsmsKeyOk }}">
+<div style="background:#eef5e3;color:#3d6a0c;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+<span style="min-width:0;flex:1 1 160px">{{ ai2.shsmsKeyStatus }}</span>
+<button type="button" sc-camel-on-click="{{ ai2.goSmsSettings }}" style="border:1px solid #cfe3b8;background:#fff;color:#3d6a0c;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0">تغییر کلید</button>
+</div>
+</sc-if>
+<sc-if value="{{ ai2.llmShsmsKeyMissing }}">
+<div style="background:#fcf3e0;color:#8a5a00;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.8;font-weight:600;display:flex;flex-direction:column;gap:10px">
+<div>{{ ai2.shsmsKeyStatus }}</div>
+<button type="button" sc-camel-on-click="{{ ai2.goSmsSettings }}" style="align-self:flex-start;border:1px solid #e8d4a8;background:#fff;color:#8a5a00;padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">رفتن به تنظیمات پیامک</button>
+</div>
+</sc-if>
 <sc-if value="{{ ai2.isLlm }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">{{ ai2.llmUrlLabel }}<input value="{{ ai2.f.llmUrl }}" sc-camel-on-change="{{ ai2.set.llmUrl }}" placeholder="{{ ai2.llmUrlPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+</label>
+<sc-if value="{{ ai2.isLlmShsms }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مدل
+<div style="display:flex;gap:8px;align-items:stretch">
+<sc-raw-select value="{{ ai2.f.llmModel }}" sc-camel-on-change="{{ ai2.set.llmModel }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;font-size:13px;outline:none;background:#F7F9FC;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left;flex:1 1 auto">
+<option value="">{{ ai2.shsmsModelsPlaceholder }}</option>
+<sc-for list="{{ ai2.shsmsModelOptions }}" as="m">
+<option value="{{ m.name }}">{{ m.label }}</option>
+</sc-for>
+</sc-raw-select>
+<button type="button" sc-camel-on-click="{{ ai2.reloadShsmsModels }}" style="border:1px solid #E3E8EF;background:#fff;color:#5B6B82;padding:0 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0">{{ ai2.shsmsModelsBtn }}</button>
+</div>
+</label>
+</sc-if>
+<sc-if value="{{ ai2.showLlmModelInput }}">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">مدل<input value="{{ ai2.f.llmModel }}" sc-camel-on-change="{{ ai2.set.llmModel }}" placeholder="gpt-6-luna" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
-<sc-if value="{{ ai2.isLlm }}">
+</sc-if>
+<sc-if value="{{ ai2.showLlmModelChips }}">
 <div style="display:flex;gap:6px;flex-wrap:wrap">
 <sc-for list="{{ ai2.models }}" as="m">
 <button sc-camel-on-click="{{ m.pick }}" style="border:1px solid {{ m.bd }};background:{{ m.bg }};color:{{ m.fg }};padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">{{ m.label }}</button>
 </sc-for>
 </div>
 </sc-if>
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">{{ ai2.llmUrlLabel }}<input value="{{ ai2.f.llmUrl }}" sc-camel-on-change="{{ ai2.set.llmUrl }}" placeholder="{{ ai2.llmUrlPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
-</label>
+<sc-if value="{{ ai2.showLlmKeyField }}">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">کلید API<input type="password" value="{{ ai2.f.llmKey }}" sc-camel-on-change="{{ ai2.set.llmKey }}" placeholder="{{ ai2.llmKeyPh }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
+</sc-if>
 </sc-if>
 <div style="font-size:12px;color:#5B6B82;line-height:1.8">{{ ai2.llmHelp }}</div>
 </div>
 </div>
+</sc-if>
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22)">
 <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
 <button sc-camel-on-click="{{ ai2.save }}" style="border:none;background:#0E7C7B;color:#FFFFFF;padding:11px 20px;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">ذخیره تنظیمات</button>
+<sc-if value="{{ ai2.showAiProviders }}">
 <button sc-camel-on-click="{{ ai2.testLlm }}" style="border:1px solid #E3E8EF;background:#fff;padding:11px 16px;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">تست تحلیل متن</button>
 <button sc-camel-on-click="{{ ai2.testStt }}" style="border:1px solid #E3E8EF;background:#fff;padding:11px 16px;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">تست تبدیل گفتار (آخرین فایل ضبط)</button>
 <span style="font-size:12px;color:#5B6B82">{{ ai2.testBusy }}</span>
+</sc-if>
 </div>
+<sc-if value="{{ ai2.showAiProviders }}">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">متن نمونه برای تست<textarea value="{{ ai2.sample }}" sc-camel-on-change="{{ ai2.setSample }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;min-height:70px;resize:vertical;line-height:1.8">
 </textarea>
 </label>
@@ -7067,7 +7139,9 @@
 </sc-for>
 </div>
 </sc-if>
+</sc-if>
 </div>
+<sc-if value="{{ ai2.showAiProviders }}">
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22)">
 <div style="font-weight:700;font-size:15px">پردازش موارد قبلی</div>
 <div style="font-size:12px;color:#5B6B82;line-height:1.8">تماس‌هایی که قبل از فعال شدن تحلیل ضبط شده‌اند یا تحلیلشان ناموفق بوده را می‌توانید دوباره به صف تحلیل بفرستید.</div>
@@ -7076,6 +7150,7 @@
 <button sc-camel-on-click="{{ ai2.queueFailed }}" style="border:1px solid #E3E8EF;background:#fff;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">تحلیل دوباره موارد ناموفق</button>
 </div>
 </div>
+</sc-if>
 </div>
 </sc-if>
 <!-- ===== API SETTINGS ===== -->
@@ -7491,6 +7566,7 @@
 <div style="font-size:13px;color:#5B6B82;margin-top:2px;max-width:760px;line-height:1.9">خطوط ارتباطی مرکز با مخابرات و سرویس‌دهنده‌های VoIP</div>
 </div>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:relative">
+<button sc-camel-on-click="{{ vt.addShsms }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #C7E6E3;background:#E3F2F1;color:#0A5C5B;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">ترانک shsms</button>
 <button sc-camel-on-click="{{ vt.add }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">
 <svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
 <path d="M12 5v14M5 12h14">
@@ -7517,12 +7593,24 @@
 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:15px 20px;background:transparent;border-bottom:1px solid #EEF1F5;border-radius:16px 16px 0 0">
 <span style="font-size:14px;font-weight:700;color:#0B2545;display:flex;align-items:center;gap:10px">
 <span style="width:8px;height:8px;border-radius:7px;background:linear-gradient(135deg,#0E7C7B,#2BB3A3);transform:rotate(45deg);flex-shrink:0">
-</span>ترانک جدید</span>
+</span>{{ vt.formTitle }}</span>
 </div>
 <div style="padding:16px;display:flex;flex-direction:column;gap:16px">
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px 18px">
-<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">نام ترانک<input value="{{ vt.f.name }}" sc-camel-on-change="{{ vt.set.name }}" placeholder="مثلاً خط دوم مخابرات" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">نام ترانک<input value="{{ vt.f.name }}" sc-camel-on-change="{{ vt.set.name }}" placeholder="مثلاً shsms یا خط مخابرات" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 </label>
+<sc-if value="{{ vt.isShsms }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0;grid-column:1/-1">کد فعال‌سازی shsms<textarea value="{{ vt.actCode }}" sc-camel-on-change="{{ vt.setActCode }}" rows="3" placeholder="کد ۶۴ کاراکتری را از پنل shsms اینجا بچسبانید" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;background:#F7F9FC;font-size:12px;color:#16213A;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;width:100%;min-width:0;direction:ltr;text-align:left;resize:vertical;line-height:1.6"></textarea>
+</label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">مستأجر مقصد<sc-raw-select value="{{ vt.actTenant }}" sc-camel-on-change="{{ vt.setActTenant }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<option value="">انتخاب مستأجر…</option>
+<sc-for list="{{ vt.tenants }}" as="tn">
+<option value="{{ tn.id }}">{{ tn.label }}</option>
+</sc-for>
+</sc-raw-select>
+</label>
+</sc-if>
+<sc-if value="{{ vt.notShsms }}">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">سرویس‌دهنده<input value="{{ vt.f.prov }}" sc-camel-on-change="{{ vt.set.prov }}" placeholder="مخابرات / ITSP" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 </label>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">آدرس سرور (Host)<input value="{{ vt.f.host }}" sc-camel-on-change="{{ vt.set.host }}" placeholder="sip.example.ir" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0;direction:ltr;text-align:right">
@@ -7544,9 +7632,13 @@
 </label>
 <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#5B6B82">کدک<input value="{{ vt.f.codec }}" sc-camel-on-change="{{ vt.set.codec }}" placeholder="ulaw,alaw" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%">
 </label>
+</sc-if>
 </div>
-<div style="display:flex;gap:10px">
-<button sc-camel-on-click="{{ vt.save }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">ذخیره</button>
+<sc-if value="{{ vt.actHint }}">
+<div style="font-size:12px;color:#5B6B82;line-height:1.8;background:#F7F9FC;border:1px solid #E3E8EF;border-radius:12px;padding:10px 12px">{{ vt.actHint }}</div>
+</sc-if>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<button sc-camel-on-click="{{ vt.save }}" style="display:inline-flex;align-items:center;gap:8px;border:none;background:linear-gradient(135deg,#0B2545,#1D4E89);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:0 8px 18px -10px rgba(11,37,69,.7);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">{{ vt.saveLabel }}</button>
 <button sc-camel-on-click="{{ vt.cancel }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #D5DEEA;background:#fff;color:#0B2545;padding:8px 15px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">انصراف</button>
 </div>
 </div>
@@ -7581,6 +7673,23 @@
 <div style="font-weight:600">{{ t.codec }}</div>
 </div>
 </div>
+<sc-if value="{{ t.isShsms }}">
+<div style="display:flex;flex-direction:column;gap:10px;background:#F7F9FC;border:1px solid #E3E8EF;border-radius:12px;padding:12px">
+<div style="font-size:12px;font-weight:700;color:#0A5C5B">فعال‌سازی شماره با کد shsms</div>
+<textarea value="{{ t.actCode }}" sc-camel-on-change="{{ t.setActCode }}" rows="3" placeholder="کد ۶۴ کاراکتری را بچسبانید" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;background:#fff;font-size:12px;color:#16213A;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;width:100%;direction:ltr;text-align:left;resize:vertical;line-height:1.6"></textarea>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600">مستأجر مقصد<sc-raw-select value="{{ t.actTenant }}" sc-camel-on-change="{{ t.setActTenant }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#fff;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%">
+<option value="">انتخاب مستأجر…</option>
+<sc-for list="{{ vt.tenants }}" as="tn">
+<option value="{{ tn.id }}">{{ tn.label }}</option>
+</sc-for>
+</sc-raw-select>
+</label>
+<button sc-camel-on-click="{{ t.activate }}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;background:linear-gradient(135deg,#0E7C7B,#0A5C5B);color:#fff;padding:9px 14px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">{{ t.actBusyLabel }}</button>
+<sc-if value="{{ t.hasActivated }}">
+<div style="font-size:11.5px;color:#5B6B82;line-height:1.7">آخرین شماره‌ها: {{ t.activatedText }}</div>
+</sc-if>
+</div>
+</sc-if>
 <div style="display:flex;flex-direction:column;gap:5px">
 <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#5B6B82">
 <span>کانال‌های در حال استفاده</span>
@@ -7595,7 +7704,9 @@
 <div style="font-size:12px;font-weight:600;color:#0A5C5B;background:#E3F2F1;padding:7px 10px">{{ t.testText }}</div>
 </sc-if>
 <div style="display:flex;gap:10px;align-items:center;border-top:1px solid #EEF1F5;padding-top:12px">
+<sc-if value="{{ t.notShsms }}">
 <button sc-camel-on-click="{{ t.test }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #D5DEEA;background:#fff;color:#0B2545;padding:8px 15px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;padding:5px 12px;font-size:12px">تست اتصال</button>
+</sc-if>
 <button sc-camel-on-click="{{ t.del }}" style="border:none;background:none;padding:0;color:#B42318;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:underline;text-underline-offset:4px;margin-right:auto">حذف</button>
 </div>
 </div>
@@ -7802,21 +7913,26 @@
 </sc-raw-select>
 </label>
 </div>
-<div style="display:flex;flex-direction:column;gap:10px">
-<div style="display:flex;justify-content:space-between;align-items:center">
+<div class="cc-ivr-opts" style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
 <span style="font-weight:700;font-size:14px;color:#0B2545">گزینه‌های منو</span>
 <button sc-camel-on-click="{{ vi.addOpt }}" style="display:inline-flex;align-items:center;gap:8px;border:1px solid #D5DEEA;background:#fff;color:#0B2545;padding:8px 15px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;padding:5px 12px;font-size:12px">+ افزودن کلید</button>
 </div>
 <sc-for list="{{ vi.opts }}" as="o">
-<div style="display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.2fr) auto;gap:12px;align-items:center">
-<span style="width:40px;height:40px;border:1.5px solid #0B2545;color:#0B2545;display:grid;place-items:center;font-weight:700;font-size:16px;border-radius:10px">{{ o.k }}</span>
-<input value="{{ o.label }}" sc-camel-on-change="{{ o.setLabel }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<div class="cc-ivr-opt">
+<span class="cc-ivr-key" style="width:40px;height:40px;border:1.5px solid #0B2545;color:#0B2545;display:grid;place-items:center;font-weight:700;font-size:16px;border-radius:10px;flex-shrink:0">{{ o.k }}</span>
+<input class="cc-ivr-label" value="{{ o.label }}" sc-camel-on-change="{{ o.setLabel }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
+<div class="cc-ivr-dest">
+<sc-if value="{{ o.destEl }}">{{ o.destEl }}</sc-if>
+<sc-else>
 <sc-raw-select value="{{ o.dest }}" sc-camel-on-change="{{ o.setDest }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 <sc-for list="{{ vi.dests }}" as="d">
 <option value="{{ d.id }}">{{ d.label }}</option>
 </sc-for>
 </sc-raw-select>
-<button sc-camel-on-click="{{ o.del }}" title="حذف" style="border:none;background:none;color:#B42318;font-size:15px;cursor:pointer">✕</button>
+</sc-else>
+</div>
+<button class="cc-ivr-del" sc-camel-on-click="{{ o.del }}" title="حذف" style="border:none;background:none;color:#B42318;font-size:15px;cursor:pointer;padding:8px">✕</button>
 </div>
 </sc-for>
 </div>
@@ -7959,7 +8075,7 @@
 <div style="background:#0B2545;color:#fff;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:14px">
 <div>
 <div style="font-weight:700;font-size:14px">تست مسیر تماس</div>
-<div style="font-size:12px;color:#9FB0C8;margin-top:2px">شماره ورودی و تماس‌گیرنده را وارد کنید تا مسیر تماس با در نظر گرفتن لیست سیاه و شرایط زمانی نمایش داده شود.</div>
+<div style="font-size:12px;color:#9FB0C8;margin-top:2px">شماره ورودی و تماس‌گیرنده را وارد کنید تا مسیر تماس با در نظر گرفتن لیست سیاه و شرایط زمانی نمایش داده شود. برای تماس واقعی آزمایشی روی سانترال، «اجرا روی سانترال» را بزنید یا از داخلی کد <b style="direction:ltr;display:inline-block;color:#fff">{{ vr.deskCode }}</b> را بگیرید.</div>
 </div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#9FB0C8;font-weight:600">شماره مقصد (DID)<input value="{{ vr.testDid }}" sc-camel-on-change="{{ vr.setTestDid }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:rgba(255,255,255,.08);font-size:13px;outline:none;font-family:inherit;width:100%;min-width:0;color:#fff;border-color:rgba(255,255,255,.25);direction:ltr;text-align:right">
@@ -7977,6 +8093,14 @@
 </span>
 </sc-for>
 </div>
+<sc-if value="{{ vr.canLive }}">
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">
+<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#C7D6EA;cursor:pointer">
+<input type="checkbox" checked="{{ vr.hear }}" sc-camel-on-change="{{ vr.togHear }}">اول داخلی من زنگ بخورد</label>
+<button sc-camel-on-click="{{ vr.runLive }}" style="border:none;background:linear-gradient(135deg,#0E7C7B,#2BB3A3);color:#fff;padding:9px 14px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">اجرا روی سانترال</button>
+<span style="font-size:11.5px;color:#9FB0C8;direction:ltr">{{ vr.deskHint }}</span>
+</div>
+</sc-if>
 </div>
 <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
 <div style="background:#fff;border:1px solid #E3E8EF;border-radius:16px;box-shadow:0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22);flex:1 1 300px;min-width:0">

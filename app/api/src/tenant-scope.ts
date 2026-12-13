@@ -6,7 +6,7 @@ export const DID_POOL_MAX = 31985999;
 export const DID_POOL_PREFIX = '31985';
 
 export const TENANT_CONFIG_KEYS = [
-  'exts', 'vqs', 'ivrs', 'snds', 'routes', 'oroutes', 'tgroups', 'tconds', 'holidays',
+  'exts', 'trunks', 'vqs', 'ivrs', 'snds', 'routes', 'oroutes', 'tgroups', 'tconds', 'holidays',
   'rgroups', 'blist', 'fmes', 'bset', 'survey', 'vmbox', 'booking', 'prefagent',
 ] as const;
 export type TenantConfigKey = (typeof TENANT_CONFIG_KEYS)[number];
@@ -235,6 +235,9 @@ export function prefixTenantCollection(tenantId: string, key: string, data: any)
     // blacklist is by phone number; keep numbers as-is
     return data.map((x: any) => ({ ...x, tenantId }));
   }
+  if (key === 'trunks' && Array.isArray(data)) {
+    return data.map((t: any) => ({ ...t, id: p(t.id), tenantId }));
+  }
   if (Array.isArray(data)) {
     return data.map((row: any) => {
       const y = { ...row, tenantId };
@@ -244,7 +247,8 @@ export function prefixTenantCollection(tenantId: string, key: string, data: any)
       if (y.open) y.open = prefixDest(tenantId, String(y.open));
       if (y.closed) y.closed = prefixDest(tenantId, String(y.closed));
       if (y.na) y.na = prefixDest(tenantId, String(y.na));
-      // Keep trunk id when present — tenants pick a shared platform trunk; dialplan gates by CC_TENANT.
+      // oroutes.trunk: rewritten in ConfigStore.withDidRoutes when the trunk is tenant-local;
+      // shared platform trunks (t31985 / tshsms) stay unprefixed.
       if (Array.isArray(y.members)) y.members = y.members.map(String);
       // MOH / announcement refs point at snd ids which are not prefixed
       // IVR menu options (opts) and legacy keys both carry destinations
