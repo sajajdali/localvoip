@@ -342,6 +342,21 @@ export class ConfigStore {
         }
         out[k] = this.publicView(k, c[k], me);
       }
+      // Hide empty logical shsms placeholders so tenants without numbers don't look "registered".
+      if (Array.isArray(out.trunks)) {
+        const didCount = await this.db.didAssignment.count({ where: { tenantId: me.tenantId } }).catch(() => 0);
+        out.trunks = out.trunks.filter((t: any) => {
+          if (!t) return false;
+          const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+          if (!shsms) return true;
+          const didDigits = String(t.did || '').replace(/\D/g, '');
+          if (didDigits) return true;
+          const activated = Array.isArray(t.activated) ? t.activated : [];
+          if (activated.some((x: any) => x && String(x.did || '').replace(/\D/g, ''))) return true;
+          // No DID on card and no tenant assignments → treat as no trunk for this session.
+          return didCount > 0;
+        });
+      }
       // Expose SIP username (tn…_102) so phones register with the unique identity while UI keeps dial n.
       if (Array.isArray(out.exts)) {
         out.exts = out.exts.map((e: any) => ({ ...e, sip: e.sip || extSipId(me.tenantId!, e.n), tenantId: me.tenantId }));

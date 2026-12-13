@@ -97,6 +97,17 @@ export class TenantsService {
     this.store.resetTenant(tenantId);
   }
 
+  /** True when trunk is only an empty logical shsms placeholder (no activated DID). */
+  isEmptyShsmsPlaceholder(t: any): boolean {
+    if (!t) return false;
+    const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!isShsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some((x: any) => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
   /** Drop a DID from shsms trunk card history (tenant and/or platform). Non-fatal. */
   async stripDidFromShsmsTrunks(did: string, me: Me, tenantId?: string | null) {
     const scopes: Array<{ tenantId: string | null }> = [];
@@ -106,7 +117,7 @@ export class TenantsService {
     for (const scope of scopes) {
       try {
         const cfg = scope.tenantId ? await this.store.tenantAll(scope.tenantId) : await this.store.all();
-        const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
+        let trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
         let changed = false;
         for (const t of trunks) {
           if (!t) continue;
@@ -124,6 +135,9 @@ export class TenantsService {
             changed = true;
           }
         }
+        // Drop empty shsms placeholders so tenants without numbers don't keep a fake trunk card.
+        const pruned = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+        if (pruned.length !== trunks.length) { trunks = pruned; changed = true; }
         if (!changed) continue;
         const saveMe = (scope.tenantId
           ? { ...me, tenantId: scope.tenantId }
@@ -132,6 +146,21 @@ export class TenantsService {
         if (scope.tenantId) this.resetTenantCache(scope.tenantId);
       } catch { /* non-fatal */ }
     }
+  }
+
+  /** Remove leftover empty shsms placeholders when the tenant has no DID assignments. */
+  async pruneEmptyShsmsIfNoDids(tenantId: string, me: Me) {
+    if (!tenantId) return;
+    try {
+      const n = await this.db.didAssignment.count({ where: { tenantId } });
+      if (n > 0) return;
+      const cfg = await this.store.tenantAll(tenantId);
+      const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks : [];
+      const next = trunks.filter((t) => !this.isEmptyShsmsPlaceholder(t));
+      if (next.length === trunks.length) return;
+      await this.store.save('trunks', next, { ...me, tenantId } as Me, false);
+      this.resetTenantCache(tenantId);
+    } catch { /* non-fatal */ }
   }
 
   async syncOutboundAdd(tenantId: string, did: string, by?: string | null) {
@@ -490,6 +519,7 @@ export class TenantsController {
       data: { userId: me.id, userName: me.name, action: 'did.unassign.self', target: did, detail: { tenantId: me.tenantId } as any },
     });
     await this.tenants.stripDidFromShsmsTrunks(did, me, me.tenantId);
+    await this.tenants.pruneEmptyShsmsIfNoDids(me.tenantId, me);
     await this.tenants.reapply().catch(() => null);
     this.tenants.resetTenantCache(me.tenantId);
     return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
@@ -816,6 +846,7 @@ export class TenantsController {
     await this.tenants.syncOutboundRemove(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'did.unassign', target: did, detail: { tenantId: id } as any } });
     await this.tenants.stripDidFromShsmsTrunks(did, me, id);
+    await this.tenants.pruneEmptyShsmsIfNoDids(id, me);
     await this.tenants.reapply().catch(() => null);
     this.tenants.resetTenantCache(id);
     return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };

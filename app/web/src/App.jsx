@@ -121,11 +121,31 @@ class LiveApp extends React.Component {
     });
   }
 
-  /** First-login tutorial when a tenant has no trunks yet. */
+  /** Empty logical shsms card with no activated DID — not a real trunk yet. */
+  isEmptyShsmsPlaceholder(t) {
+    if (!t) return false;
+    const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+    if (!shsms) return false;
+    const didDigits = String(t.did || '').replace(/\D/g, '');
+    if (didDigits) return false;
+    const activated = Array.isArray(t.activated) ? t.activated : [];
+    return !activated.some(x => x && String(x.did || '').replace(/\D/g, ''));
+  }
+
+  tenantHasRealTrunk(trunks) {
+    const list = Array.isArray(trunks) ? trunks : [];
+    if (list.some(t => t && !this.isEmptyShsmsPlaceholder(t))) return true;
+    const dids = (this.tenantInfo && this.tenantInfo.dids)
+      || (this.state.accountData && this.state.accountData.dids)
+      || [];
+    return Array.isArray(dids) && dids.length > 0;
+  }
+
+  /** First-login tutorial when a tenant has no real trunks / numbers yet. */
   maybeShowTrunkOnboarding(trunks) {
     if (!ME.tenantId) return;
     const list = Array.isArray(trunks) ? trunks : (this.state.trunks || []);
-    if (list.length > 0) return;
+    if (this.tenantHasRealTrunk(list)) return;
     const key = 'cc.onboard.trunk.' + ME.tenantId;
     try { if (localStorage.getItem(key) === '1') return; } catch (_) { /* ignore */ }
     this.setState({ trunkOnboard: { step: 0 } });
@@ -137,7 +157,10 @@ class LiveApp extends React.Component {
     this.setState({ trunkOnboard: null });
     if (opts.goTrunks) {
       this.setState({ page: 'vtrunk', form: null, voipOpen: true });
-      this.ensureTenantShsmsTrunk();
+      // Explicit user CTA — create the logical card, then open add-number modal.
+      this.ensureTenantShsmsTrunk().then(() => {
+        this.openShsmsActModal({ tenantId: ME.tenantId, tenantName: (this.tenantInfo && this.tenantInfo.name) || '' });
+      });
     }
   }
 
@@ -207,7 +230,14 @@ class LiveApp extends React.Component {
         return live ? { ...e, ...live } : { ...e, st: 'offline' };
       }),
       vqs: st.vqs.map(q => l.queues && l.queues[q.id] ? { ...q, ...l.queues[q.id] } : q),
-      trunks: st.trunks.map(t => l.trunks && l.trunks[t.id] ? { ...t, ...l.trunks[t.id] } : t),
+      trunks: st.trunks.map(t => {
+        const live = l.trunks && l.trunks[t.id];
+        if (!live) return t;
+        // Logical shsms is not a SIP peer — never paint AMI "registered" from a shared trunk id.
+        const shsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS' || String(t.prov || '').toLowerCase() === 'shsms';
+        if (shsms) return { ...t, used: 0, reg: false };
+        return { ...t, ...live };
+      }),
     }), () => { this.remote = false; });
   }
 
@@ -245,10 +275,8 @@ class LiveApp extends React.Component {
     if (s.page === 'tenants' && prev.page !== 'tenants') this.loadTenants();
     if (s.page === 'vtrunk' && prev.page !== 'vtrunk') {
       if (CAN('tenants')) this.loadTenants();
-      if (ME.tenantId) {
-        this.loadAccount();
-        this.ensureTenantShsmsTrunk();
-      }
+      // Do not auto-ensure shsms here — that left empty "active" trunks for tenants with no numbers.
+      if (ME.tenantId) this.loadAccount();
     }
     if (s.page === 'dids' && (prev.page !== 'dids' || prev.didInvStatus !== s.didInvStatus || prev.didInvPage !== s.didInvPage || prev.didInvTick !== s.didInvTick)) this.loadDidInventory();
     if (s.page === 'account' && prev.page !== 'account') this.loadAccount();
@@ -2229,6 +2257,8 @@ class LiveApp extends React.Component {
         testInCode: this.state.testInCode || savedCode || '23',
       });
       if (d && d.tenant) this.tenantInfo = { ...(this.tenantInfo || {}), ...d.tenant, dids: d.dids || [], storage: d.storage, features: d.features };
+      // Re-evaluate after DIDs load — empty shsms placeholders must not block onboarding.
+      this.maybeShowTrunkOnboarding(this.state.trunks);
     } catch (e) { this.toast('بارگذاری حساب ناموفق بود: ' + e.message); }
   }
 
@@ -3811,7 +3841,6 @@ class LiveApp extends React.Component {
       if (ME.tenantId && (!opts.tenantId || opts.tenantId === ME.tenantId)) {
         r = await api('/tenants/me/dids/' + encodeURIComponent(did), undefined, 'DELETE');
         await this.loadAccount();
-        await this.ensureTenantShsmsTrunk();
       } else {
         const tenantId = String(opts.tenantId || '').trim();
         if (!tenantId) { this.toast('مستأجر مشخص نیست'); return; }
@@ -5022,16 +5051,22 @@ export default class App extends LiveApp {
      upd('trunks',l=>[...l,{id:'t'+Date.now(),name:fm.name,prov:fm.prov||'—',type:'SIP',host:fm.host||'—',did:fm.did||'—',used:0,ch:+fm.ch||8,codec:fm.codec||'ulaw,alaw',user:fm.user||'',pass:fm.pass||'',dtmf:fm.dtmf||'rfc4733',on:true,reg:false}]);
      set({form:null});
    },
-   kpis:[{label:'ترانک فعال',value:s.trunks.filter(t=>t.on).length+' از '+s.trunks.length},{label:'کانال در حال استفاده',value:s.trunks.reduce((a,t)=>a+(t.on?t.used:0),0)},{label:'ظرفیت کل کانال',value:s.trunks.reduce((a,t)=>a+(t.on?t.ch:0),0)}],
-   cards:s.trunks.map(t=>{
+   kpis:(()=>{const visible=ME.tenantId?s.trunks.filter(t=>!this.isEmptyShsmsPlaceholder(t)||tenantDidList.length>0):s.trunks;return[{label:'ترانک فعال',value:visible.filter(t=>t.on).length+' از '+visible.length},{label:'کانال در حال استفاده',value:visible.reduce((a,t)=>a+(t.on?(t.used||0):0),0)},{label:'ظرفیت کل کانال',value:visible.reduce((a,t)=>a+(t.on?(+t.ch||0):0),0)}];})(),
+   cards:s.trunks.filter(t=>{
+     if(!ME.tenantId)return true;
+     // Hide leftover empty shsms placeholders when this tenant has no numbers.
+     if(this.isEmptyShsmsPlaceholder(t)&&tenantDidList.length===0)return false;
+     return true;
+   }).map(t=>{
      const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
      const activated=Array.isArray(t.activated)?t.activated:[];
      const didSource=ME.tenantId
        ? tenantDidList.map(d=>({did:d.did||d})).filter(x=>x.did)
        : activated.map(a=>({did:a.did})).filter(x=>x.did);
      const showShsmsActivate=!!(shsms&&ME.tenantId);
+     const emptyShsms=shsms&&this.isEmptyShsmsPlaceholder(t)&&didSource.length===0;
      return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick:false,showShsmsActivate,
-      stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
+      stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:emptyShsms?{label:'فعال‌نشده',fg:'#8a5a00',bg:'#fbf1dc'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
       w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
       tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),
       del:()=>{if(!confirm('ترانک «'+(t.name||t.id)+'» حذف شود؟'))return;upd('trunks',l=>l.filter(x=>x.id!==t.id));},
