@@ -790,16 +790,16 @@ class LiveApp extends React.Component {
             : 'خرید فضا و مشاهده DID'), (this.tenantInfo && this.tenantInfo.storage && this.tenantInfo.storage.pct >= 80) ? '#b42318' : null, G),
       ] },
       { title: 'نگهداری و چندمستأجری', sub: 'مستأجرها، کاربران و بکاپ', items: [
-        card('tenants', 'مستأجرها و DID (۳۱۹۸۵)', I.phone, 'جدول مستأجرها با فیلتر انقضا، تعداد تماس/نوبت، تخصیص DID و ورود به پنل', s.tenantsData ? s.tenantsData.tenants.length + ' مستأجر · ' + (s.tenantsData.pool?.free || 0).toLocaleString('fa-IR') + ' DID آزاد' : 'مدیریت چندمستأجری · کلیک کنید', null, G),
+        card('tenants', 'مستأجرها و DID (۳۱۹۸۵)', I.phone, 'جدول مستأجرها با فیلتر انقضا، تعداد تماس/نوبت، افزودن شماره با کد shsms و ورود به پنل', s.tenantsData ? s.tenantsData.tenants.length + ' مستأجر' : 'مدیریت چندمستأجری · کلیک کنید', null, G),
         card('storagePkgs', 'بسته‌های فضای ذخیره‌سازی (دیلر)', I.db, 'تعریف بسته‌های گیگابایتی و قیمت تومان برای فروش به مستأجرها؛ هر تعداد که بخواهید', s.storagePkgsData ? ((s.storagePkgsData.packages || []).length.toLocaleString('fa-IR') + ' بسته') : 'قیمت‌گذاری فضای ضبط و صوت', null, A),
-        card('dids', 'فهرست کامل DID (۳۱۹۸۵)', I.phone, 'همه شماره‌های ۳۱۹۸۵۰۰۰ تا ۳۱۹۸۵۹۹۹ به‌ترتیب: آزاد یا تخصیص‌شده به مستأجر/کاربر', s.tenantsData?.pool ? (s.tenantsData.pool.assigned || 0).toLocaleString('fa-IR') + ' تخصیص · ' + (s.tenantsData.pool.free || 0).toLocaleString('fa-IR') + ' آزاد' : '۱۰۰۰ شماره · جستجو و فیلتر', null, G),
+        card('dids', 'فهرست کامل DID (۳۱۹۸۵)', I.phone, 'همه شماره‌های ۳۱۹۸۵۰۰۰ تا ۳۱۹۸۵۹۹۹ به‌ترتیب با وضعیت تخصیص به مستأجر/کاربر', s.tenantsData?.pool ? (s.tenantsData.pool.assigned || 0).toLocaleString('fa-IR') + ' تخصیص‌شده' : '۱۰۰۰ شماره · جستجو و فیلتر', null, G),
         card('users', 'کاربران و دسترسی‌ها', I.user, 'تعریف کاربر، نقش، دسترسی به هر بخش و غیرفعال یا حذف کردن کاربر', s.usersData ? s.usersData.users.length + ' کاربر' : 'مدیریت کاربران', null, B),
         card('vbackup', 'بکاپ و بازیابی', I.db, 'بکاپ گرفتن از بخش‌های دلخواه، دانلود و بازیابی', bks ? bks.length + ' بکاپ' + (s.bk.schedule && s.bk.schedule.enabled ? ' · خودکار فعال' : '') : '…', null, G),
       ] },
     ];
     const TITLES = { vext: 'داخلی‌ها', vtrunk: 'ترانک‌ها', vqueue: 'صف‌ها', vivr: 'منوهای IVR', vsound: 'صداها', vroute: 'مسیرهای ورودی', vout: 'مسیرهای خروجی', vtime: 'شرایط و گروه‌های زمانی', vring: 'گروه زنگ', vfollow: 'دنبال‌کردن تماس', vblack: 'لیست سیاه', vsurvey: 'نظرسنجی بعد از تماس', vai: 'هوش مصنوعی', vbook: 'نوبت‌دهی تلفنی', vcrm: 'سامانه بیماران (نام تماس‌گیرنده)', vagent: 'دستیار هوشمند تلفنی', usage: 'مصرف توکن هوش مصنوعی', vapi: 'ارسال تماس‌ها (API)', vbackup: 'بکاپ و بازیابی' };
     TITLES.users = 'کاربران و دسترسی‌ها';
-    TITLES.tenants = 'مستأجرها و تخصیص DID';
+    TITLES.tenants = 'مستأجرها و شماره‌ها';
     TITLES.storagePkgs = 'بسته‌های فضای ذخیره‌سازی';
     TITLES.dids = 'فهرست کامل DID';
     TITLES.vvm = 'صندوق پیام صوتی';
@@ -4423,7 +4423,7 @@ class LiveApp extends React.Component {
     ];
     const blankForm = () => ({
       mode: 'create', id: null, name: '', slug: '', defaultDest: '', username: '', password: '', userName: '',
-      didSuffix: '', note: '', planPeriod: '1m', priceToman: '500000',
+      credUserId: '', note: '', planPeriod: '1m', priceToman: '500000',
       features: { ...((d && d.featureDefaults) || { booking: true, ivr: true, queues: true, exts: true, inbound: true, outbound: true, recordings: true }) },
       confirm: false, createdLogin: null,
     });
@@ -4441,15 +4441,22 @@ class LiveApp extends React.Component {
       }
       return { bg: '#E3F2F1', c: '#0A5C5B', t: 'فعال' };
     };
-    const openEdit = (t) => this.setState({
-      tnForm: {
-        mode: 'edit', id: t.id, name: t.name, slug: t.slug, defaultDest: t.defaultDest || '', note: t.note || '',
-        username: '', password: '', userName: '', didSuffix: '',
-        planPeriod: t.planPeriod || '1m', priceToman: String(t.priceToman || 0),
-        features: { ...(d.featureDefaults || {}), ...(t.features || {}) },
-        confirm: false, createdLogin: null, active: t.active, locked: !!t.locked,
-      },
-    });
+    const primaryUser = (t) => {
+      const users = t.users || [];
+      return users.find(u => u.role === 'admin') || users[0] || null;
+    };
+    const openEdit = (t) => {
+      const u = primaryUser(t);
+      this.setState({
+        tnForm: {
+          mode: 'edit', id: t.id, name: t.name, slug: t.slug, defaultDest: t.defaultDest || '', note: t.note || '',
+          username: u ? u.username : '', password: '', userName: u ? (u.name || '') : '', credUserId: u ? u.id : '',
+          planPeriod: t.planPeriod || '1m', priceToman: String(t.priceToman || 0),
+          features: { ...(d.featureDefaults || {}), ...(t.features || {}) },
+          confirm: false, createdLogin: null, active: t.active, locked: !!t.locked,
+        },
+      });
+    };
     const toggleFeatLocal = (key) => setF({ features: { ...f.features, [key]: !f.features[key] } });
     const toggleFeatLive = async (t, key) => {
       const features = { ...(t.features || d.featureDefaults || {}), [key]: !(t.features && t.features[key]) };
@@ -4474,7 +4481,6 @@ class LiveApp extends React.Component {
     const totalAppts = tenants.reduce((n, t) => n + (Number(t.appointmentCount) || 0), 0);
     const userCount = tenants.reduce((n, t) => n + ((t.users || []).length), 0);
     const didAssigned = tenants.reduce((n, t) => n + ((t.dids || []).length), 0);
-    const freeDids = d.pool?.free ?? Math.max(0, (d.pool?.total || 1000) - didAssigned);
     const poolTotal = d.pool?.total || 1000;
     const btnGhost = { border: '1px solid rgba(255,255,255,.28)', background: 'rgba(255,255,255,.1)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 };
     const btnPrimary = { border: 'none', background: '#fff', color: '#0B2545', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800 };
@@ -4490,7 +4496,7 @@ class LiveApp extends React.Component {
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#5FD0C2', letterSpacing: '.3px', marginBottom: 8 }}>Neuron · voip.s8n.ir</div>
                 <h1 style={{ margin: 0, fontSize: 28, fontFamily: "'Noto Kufi Arabic',sans-serif", fontWeight: 800, lineHeight: 1.45 }}>مدیریت مستأجرها</h1>
                 <p style={{ margin: '8px 0 0', fontSize: 13.5, color: '#C9D3E3', lineHeight: 1.8, maxWidth: 480 }}>
-                  جدول کامل مستأجرها با فیلتر انقضا، تعداد تماس و نوبت، و مدیریت DID — همه در یک صفحه.
+                  جدول کامل مستأجرها با فیلتر انقضا، تعداد تماس و نوبت، و افزودن شماره با کد shsms — همه در یک صفحه.
                 </p>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 18 }}>
                   <button type="button" onClick={() => this.setState({ tnForm: { ...blankForm(), defaultDest: (queues[0] && queues[0].id) || '' } })} style={btnPrimary}>مستأجر جدید</button>
@@ -4505,9 +4511,9 @@ class LiveApp extends React.Component {
                   <div style={{ fontSize: 11, color: '#9FB0C8', marginTop: 4 }}>کاربر در همه مستأجرها</div>
                 </div>
                 <div style={{ background: 'rgba(95,208,194,.16)', border: '1px solid rgba(95,208,194,.35)', borderRadius: 16, padding: '14px 16px' }}>
-                  <div style={{ fontSize: 11, color: '#9FE0D6', fontWeight: 600 }}>شماره‌های خالی</div>
-                  <div style={{ fontFamily: "'Noto Kufi Arabic',sans-serif", fontSize: 30, fontWeight: 800, marginTop: 4, lineHeight: 1.2, color: '#5FD0C2' }}>{fa(freeDids)}</div>
-                  <div style={{ fontSize: 11, color: '#9FE0D6', marginTop: 4 }}>از {fa(poolTotal)} شمارهٔ ۳۱۹۸۵</div>
+                  <div style={{ fontSize: 11, color: '#9FE0D6', fontWeight: 600 }}>شماره‌های تخصیص‌شده</div>
+                  <div style={{ fontFamily: "'Noto Kufi Arabic',sans-serif", fontSize: 30, fontWeight: 800, marginTop: 4, lineHeight: 1.2, color: '#5FD0C2' }}>{fa(didAssigned)}</div>
+                  <div style={{ fontSize: 11, color: '#9FE0D6', marginTop: 4 }}>از مخزن {fa(poolTotal)} شمارهٔ ۳۱۹۸۵</div>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.12)', borderRadius: 14, padding: '12px 14px' }}>
                   <div style={{ fontSize: 11, color: '#9FB0C8' }}>منقضی / نزدیک</div>
@@ -4556,7 +4562,7 @@ class LiveApp extends React.Component {
               {f.mode === 'edit' && f.id ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <button type="button" onClick={() => this.openShsmsActModal({ tenantId: f.id, tenantName: f.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
-                  <span style={{ fontSize: 12, color: '#5B6B82' }}>پنجرهٔ چسباندن کد فعال‌سازی باز می‌شود</span>
+                  <span style={{ fontSize: 12, color: '#5B6B82' }}>شماره فقط با کد فعال‌سازی shsms افزوده می‌شود</span>
                 </div>
               ) : null}
 
@@ -4568,6 +4574,17 @@ class LiveApp extends React.Component {
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>کلمه عبور<input type="password" value={f.password} onChange={e => setF({ password: e.target.value })} style={inp} /></label>
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام نمایشی<input value={f.userName} onChange={e => setF({ userName: e.target.value })} placeholder={f.name || 'مدیر مستأجر'} style={inp} /></label>
                   </div>
+                </div>
+              )}
+
+              {f.mode === 'edit' && (
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>نام کاربری و رمز ورود مستأجر</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
+                    <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام کاربری<input value={f.username || ''} onChange={e => setF({ username: e.target.value })} dir="ltr" placeholder="clinic1" style={{ ...inp, textAlign: 'left' }} /></label>
+                    <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>رمز جدید (خالی = بدون تغییر)<input type="password" value={f.password || ''} onChange={e => setF({ password: e.target.value })} placeholder="••••••" style={inp} /></label>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#7A889C', marginTop: 6 }}>با ذخیرهٔ تغییرات، نام کاربری و/یا رمز کاربر اصلی این مستأجر به‌روز می‌شود.</div>
                 </div>
               )}
 
@@ -4640,7 +4657,23 @@ class LiveApp extends React.Component {
                         features: f.features, planPeriod: f.planPeriod, priceToman: Number(f.priceToman || 0),
                         active: f.active, locked: f.locked, renew: !!f.renew,
                       }, 'PUT');
-                      this.toast('تغییرات ذخیره شد');
+                      const curTenant = (d.tenants || []).find(x => x.id === f.id);
+                      const curUser = curTenant
+                        ? ((curTenant.users || []).find(u => u.id === f.credUserId)
+                          || (curTenant.users || []).find(u => u.role === 'admin')
+                          || (curTenant.users || [])[0])
+                        : null;
+                      const nextUser = String(f.username || '').trim().toLowerCase();
+                      const credBody = {};
+                      if (f.credUserId) credBody.userId = f.credUserId;
+                      if (nextUser && (!curUser || nextUser !== String(curUser.username || '').toLowerCase())) credBody.username = nextUser;
+                      if (String(f.password || '')) credBody.password = f.password;
+                      if (credBody.username || credBody.password) {
+                        const cr = await api('/tenants/' + f.id + '/credentials', credBody, 'PUT');
+                        this.toast(cr.message || 'تغییرات و اطلاعات ورود ذخیره شد');
+                      } else {
+                        this.toast('تغییرات ذخیره شد');
+                      }
                       this.setState({ tnForm: null });
                       this.loadTenants();
                     }
@@ -4807,27 +4840,9 @@ class LiveApp extends React.Component {
                                   </div>
                                 ))}
                                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
-                                  <span dir="ltr" style={{ fontWeight: 700 }}>31985</span>
-                                  <input value={(s.tnDidSuffix && s.tnDidSuffix[t.id]) || ''} onChange={e => this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: e.target.value.replace(/\D/g, '').slice(0, 3) } })} placeholder="007" dir="ltr" maxLength={3} style={{ padding: 8, borderRadius: 10, width: 64, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />
-                                  <select
-                                    value={(s.tnDidUser && s.tnDidUser[t.id]) || ''}
-                                    onChange={e => this.setState({ tnDidUser: { ...(s.tnDidUser || {}), [t.id]: e.target.value } })}
-                                    style={{ padding: 8, borderRadius: 10, border: '1px solid #E3E8EF', fontFamily: 'inherit', minWidth: 140 }}
-                                  >
-                                    <option value="">کاربر (اختیاری)</option>
-                                    {(t.users || []).map(u => <option key={u.id} value={u.id}>{u.username}</option>)}
-                                  </select>
-                                  <button type="button" onClick={async () => {
-                                    const suf = (s.tnDidSuffix && s.tnDidSuffix[t.id]) || '';
-                                    const userId = (s.tnDidUser && s.tnDidUser[t.id]) || '';
-                                    try {
-                                      const r = await api('/tenants/' + t.id + '/dids', { didSuffix: suf, userId: userId || undefined });
-                                      this.toast([r.message, r.userDidsLabel].filter(Boolean).join(' — '));
-                                      this.setState({ tnDidSuffix: { ...(s.tnDidSuffix || {}), [t.id]: '' } });
-                                      this.loadTenants();
-                                    } catch (e) { this.toast(e.message); }
-                                  }} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>تخصیص DID</button>
-                                  <span style={{ fontSize: 11, color: '#7A889C' }}>آزاد: {(d.freeSample || []).slice(0, 5).join(' · ') || '—'}</span>
+                                  <button type="button" onClick={() => this.openShsmsActModal({ tenantId: t.id, tenantName: t.name })} style={{ border: 'none', background: '#0A5C5B', color: '#fff', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>افزودن شماره با کد shsms</button>
+                                  <button type="button" onClick={() => openEdit(t)} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 }}>ویرایش نام کاربری / رمز</button>
+                                  <span style={{ fontSize: 11, color: '#7A889C' }}>شماره فقط از طریق کد فعال‌سازی shsms اضافه می‌شود</span>
                                 </div>
                                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px dashed #E3E8EF', paddingTop: 10 }}>
                                   <input value={(s.tnUser && s.tnUser[t.id] && s.tnUser[t.id].username) || ''} onChange={e => this.setState({ tnUser: { ...(s.tnUser || {}), [t.id]: { ...(s.tnUser && s.tnUser[t.id] || {}), username: e.target.value } } })} placeholder="کاربر جدید" dir="ltr" style={{ padding: 8, borderRadius: 10, width: 120, textAlign: 'left', border: '1px solid #E3E8EF', fontFamily: 'inherit' }} />

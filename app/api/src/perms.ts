@@ -46,7 +46,7 @@ export const SECTIONS: Section[] = [
   { key: 'vbackup', label: 'بکاپ و بازیابی', group: 'تنظیمات سامانه', actions: ALL, hint: { add: 'گرفتن بکاپ', edit: 'بازیابی و زمان‌بندی' } },
   { key: 'sys', label: 'وضعیت سرور', group: 'تنظیمات سامانه', actions: ['view'] },
   { key: 'users', label: 'کاربران و دسترسی‌ها', group: 'تنظیمات سامانه', actions: ALL },
-  { key: 'tenants', label: 'مستأجرها و تخصیص DID', group: 'تنظیمات سامانه', actions: ALL },
+  { key: 'tenants', label: 'مستأجرها و شماره‌ها', group: 'تنظیمات سامانه', actions: ALL },
 ];
 const KEYS = new Set(SECTIONS.map(s => s.key));
 

@@ -5,6 +5,7 @@ import { can, permsOf, PLATFORM_SECTIONS } from '../perms';
 import {
   isPoolDid, normalizePoolDid, DID_POOL_MIN, DID_POOL_MAX, tenantAdminPerms,
   didAlreadyAssignedMessage, throwIfDidTaken, isPrismaUniqueViolation, createDidAssignmentSafe, faDid,
+  MANUAL_DID_DISABLED_MESSAGE, MANUAL_DID_DISABLED_ON_CREATE_MESSAGE,
 } from '../tenants';
 import { isSuperAdmin } from '../auth';
 import { BadRequestException } from '@nestjs/common';
@@ -34,6 +35,14 @@ describe('DID pool 31985', () => {
     assert.equal(normalizeInboundDid('9831985007'), '31985007');
     assert.equal(normalizeInboundDid('009831985007'), '31985007');
     assert.equal(normalizeInboundDid('31985007'), '31985007');
+  });
+});
+
+describe('SHSMS-only DID assign (no manual suffix)', () => {
+  it('exports clear Persian messages for disabled manual assign', () => {
+    assert.match(MANUAL_DID_DISABLED_MESSAGE, /shsms/i);
+    assert.match(MANUAL_DID_DISABLED_MESSAGE, /تخصیص دستی/);
+    assert.match(MANUAL_DID_DISABLED_ON_CREATE_MESSAGE, /بعد از ساخت/);
   });
 });
 

@@ -41,6 +41,13 @@ export function didAlreadyAssignedMessage(did: string) {
   return `این شماره ${faDid(did)} به کاربری دیگر تخصیص داده شده`;
 }
 
+/** Manual DID suffix/assign is disabled; SHSMS activation codes only. */
+export const MANUAL_DID_DISABLED_MESSAGE =
+  'تخصیص دستی DID غیرفعال است؛ شماره را فقط با کد فعال‌سازی shsms اضافه کنید';
+
+export const MANUAL_DID_DISABLED_ON_CREATE_MESSAGE =
+  'تخصیص دستی DID غیرفعال است؛ بعد از ساخت، شماره را فقط با کد فعال‌سازی shsms اضافه کنید';
+
 export function isPrismaUniqueViolation(e: unknown): boolean {
   return !!(e && typeof e === 'object' && (e as any).code === 'P2002');
 }
@@ -329,7 +336,7 @@ export class TenantsService {
     });
     return {
       pool: { prefix: DID_POOL_PREFIX, min: String(DID_POOL_MIN), max: String(DID_POOL_MAX), total: DID_POOL_MAX - DID_POOL_MIN + 1, free: free.length, assigned: assigned.size },
-      freeSample: free.slice(0, 40),
+      // freeSample intentionally omitted — tenants must not see the free DID pool list in UI.
       featureDefaults: DEFAULT_TENANT_FEATURES,
       featureLabels: TENANT_FEATURE_LABELS,
       planPeriods: PLAN_PERIODS,
@@ -707,19 +714,11 @@ export class TenantsController {
     if (!password) throw new BadRequestException('کلمه عبور را وارد کنید');
     if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
 
-    // Optional legacy DID suffixes (3 digits → 31985XXX). Preferred path: paste shsms activation code after create.
-    const suffixes: string[] = [];
-    const primary = String(b.didSuffix ?? b.suffix ?? '').replace(/\D/g, '');
-    if (primary) suffixes.push(primary);
-    for (const x of [].concat(b.didSuffixes || b.extraSuffixes || [])) {
-      const s = String(x).replace(/\D/g, '');
-      if (s && !suffixes.includes(s)) suffixes.push(s);
+    // Manual DID suffix assign is disabled — numbers are added only via SHSMS activation codes.
+    if (b.didSuffix || b.suffix || (Array.isArray(b.didSuffixes) && b.didSuffixes.length) || (Array.isArray(b.extraSuffixes) && b.extraSuffixes.length) || b.did) {
+      throw new BadRequestException(MANUAL_DID_DISABLED_ON_CREATE_MESSAGE);
     }
-    const dids = suffixes.map(s => didFromSuffix(s));
-    for (const did of dids) {
-      const other = await this.db.didAssignment.findUnique({ where: { did } });
-      throwIfDidTaken(other, did);
-    }
+    const dids: string[] = [];
 
     let slug = String(b.slug || '').trim().toLowerCase() || slugify(name);
     if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(slug)) throw new BadRequestException('شناسه انگلیسی مستأجر نامعتبر است');
@@ -915,54 +914,79 @@ export class TenantsController {
   @Roles('admin')
   @Post(':id/dids')
   async assign(
+    @Param('id') _id: string,
+    @Body() _b: { did?: string; suffix?: string; didSuffix?: string; note?: string; userId?: string; username?: string },
+    @CurrentUser() me: Me,
+  ) {
+    this.assertSuper(me);
+    throw new BadRequestException(MANUAL_DID_DISABLED_MESSAGE);
+  }
+
+  /** Change login username and/or password for a tenant user (defaults to first admin). */
+  @Roles('admin')
+  @Put(':id/credentials')
+  async updateCredentials(
     @Param('id') id: string,
-    @Body() b: { did?: string; suffix?: string; didSuffix?: string; note?: string; userId?: string; username?: string },
+    @Body() b: { userId?: string; username?: string; password?: string },
     @CurrentUser() me: Me,
   ) {
     this.assertSuper(me);
     const t = await this.db.tenant.findUnique({ where: { id } });
     if (!t) throw new BadRequestException('مستأجر پیدا نشد');
-    const did = (b.suffix != null || b.didSuffix != null)
-      ? didFromSuffix(b.suffix ?? b.didSuffix)
-      : normalizePoolDid(b.did);
 
-    let bindUser: { id: string; username: string; name: string } | null = null;
-    if (b.userId || b.username) {
-      const u = b.userId
-        ? await this.db.user.findUnique({ where: { id: String(b.userId) } })
-        : await this.db.user.findUnique({ where: { username: String(b.username).trim().toLowerCase() } });
-      if (!u || u.tenantId !== id) throw new BadRequestException('کاربر انتخاب‌شده متعلق به این مستأجر نیست');
-      bindUser = { id: u.id, username: u.username, name: u.name };
+    const users = await this.db.user.findMany({
+      where: { tenantId: id },
+      orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+    });
+    if (!users.length) throw new BadRequestException('این مستأجر هنوز کاربر ورودی ندارد');
+
+    let target = b.userId ? users.find(u => u.id === String(b.userId)) : null;
+    if (b.userId && !target) throw new BadRequestException('کاربر انتخاب‌شده متعلق به این مستأجر نیست');
+    if (!target) {
+      target = users.find(u => u.role === 'admin') || users[0];
     }
 
-    const other = await this.db.didAssignment.findUnique({ where: { did } });
-    throwIfDidTaken(other, did, { selfTenantId: id });
+    const data: { username?: string; password?: string } = {};
+    if (b.username !== undefined) {
+      const username = String(b.username || '').trim().toLowerCase();
+      if (!username) throw new BadRequestException('نام کاربری را وارد کنید');
+      if (!/^[a-z0-9._-]{3,30}$/.test(username)) throw new BadRequestException('نام کاربری فقط حروف انگلیسی، عدد، نقطه و خط تیره و ۳ تا ۳۰ کاراکتر باشد');
+      if (username !== target.username) {
+        const other = await this.db.user.findUnique({ where: { username } });
+        if (other && other.id !== target.id) throw new BadRequestException('این نام کاربری قبلاً استفاده شده است');
+        data.username = username;
+      }
+    }
+    if (b.password !== undefined && String(b.password) !== '') {
+      const password = String(b.password);
+      if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
+      data.password = await bcrypt.hash(password, 10);
+    }
+    if (!data.username && !data.password) {
+      throw new BadRequestException('نام کاربری یا کلمه عبور جدید را وارد کنید');
+    }
 
-    const row = await createDidAssignmentSafe(this.db, {
-      did, tenantId: id,
-      userId: bindUser?.id || null,
-      note: String(b.note || '').trim().slice(0, 120) || null,
-    });
-    await this.tenants.syncOutboundAdd(id, did, me.id).catch(() => null);
+    const updated = await this.db.user.update({ where: { id: target.id }, data });
+    forgetUser(target.id);
     await this.db.auditLog.create({
       data: {
-        userId: me.id, userName: me.name, action: 'did.assign', target: did,
-        detail: { tenantId: id, tenant: t.name, userId: bindUser?.id || null, username: bindUser?.username || null } as any,
+        userId: me.id, userName: me.name, action: 'tenant.credentials', target: updated.username,
+        detail: {
+          tenantId: id, tenant: t.slug, userId: updated.id,
+          usernameChanged: !!data.username, passwordChanged: !!data.password,
+          prevUsername: target.username,
+        } as any,
       },
     });
-    await this.tenants.reapply().catch(() => null);
-
-    const userDids = bindUser
-      ? (await this.db.didAssignment.findMany({ where: { userId: bindUser.id }, orderBy: { did: 'asc' }, select: { did: true } })).map(x => x.did)
-      : [];
-    const message = bindUser
-      ? `شماره ${faDid(did)} به کاربر ${bindUser.username} اختصاص یافت`
-      : `شماره ${faDid(did)} به مستأجر «${t.name}» تخصیص داده شد`;
     return {
-      id: row.id, did, userId: bindUser?.id || null, username: bindUser?.username || null,
-      message,
-      userDids,
-      userDidsLabel: userDids.length ? `شماره‌های ${bindUser!.username}: ${userDids.map(faDid).join('، ')}` : null,
+      ok: true,
+      userId: updated.id,
+      username: updated.username,
+      message: data.password && data.username
+        ? `نام کاربری و رمز «${updated.username}» به‌روز شد`
+        : data.password
+          ? `رمز کاربر «${updated.username}» به‌روز شد`
+          : `نام کاربری به «${updated.username}» تغییر کرد`,
     };
   }
 
