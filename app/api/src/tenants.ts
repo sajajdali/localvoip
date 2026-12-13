@@ -97,6 +97,43 @@ export class TenantsService {
     this.store.resetTenant(tenantId);
   }
 
+  /** Drop a DID from shsms trunk card history (tenant and/or platform). Non-fatal. */
+  async stripDidFromShsmsTrunks(did: string, me: Me, tenantId?: string | null) {
+    const scopes: Array<{ tenantId: string | null }> = [];
+    if (tenantId) scopes.push({ tenantId });
+    // Legacy bug wrote activation meta on platform trunks when admin activated for a tenant.
+    if (isSuperAdmin(me)) scopes.push({ tenantId: null });
+    for (const scope of scopes) {
+      try {
+        const cfg = scope.tenantId ? await this.store.tenantAll(scope.tenantId) : await this.store.all();
+        const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
+        let changed = false;
+        for (const t of trunks) {
+          if (!t) continue;
+          const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS';
+          if (!isShsms) continue;
+          if (Array.isArray(t.activated)) {
+            const next = t.activated.filter((x: any) => x && String(x.did || '').replace(/\D/g, '') !== did);
+            if (next.length !== t.activated.length) { t.activated = next; changed = true; }
+          }
+          if (String(t.did || '').replace(/\D/g, '') === did) {
+            const first = Array.isArray(t.activated) && t.activated[0] && t.activated[0].did
+              ? String(t.activated[0].did)
+              : '—';
+            t.did = first;
+            changed = true;
+          }
+        }
+        if (!changed) continue;
+        const saveMe = (scope.tenantId
+          ? { ...me, tenantId: scope.tenantId }
+          : { ...me, tenantId: null }) as Me;
+        await this.store.save('trunks', trunks, saveMe, false);
+        if (scope.tenantId) this.resetTenantCache(scope.tenantId);
+      } catch { /* non-fatal */ }
+    }
+  }
+
   async syncOutboundAdd(tenantId: string, did: string, by?: string | null) {
     const list = await syncDidOutbound(this.db, tenantId, did, 'add', by);
     this.store.resetTenant(tenantId);
@@ -452,29 +489,7 @@ export class TenantsController {
     await this.db.auditLog.create({
       data: { userId: me.id, userName: me.name, action: 'did.unassign.self', target: did, detail: { tenantId: me.tenantId } as any },
     });
-    // Drop the DID from the tenant shsms trunk card history if present.
-    try {
-      const cfg = await this.store.tenantAll(me.tenantId);
-      const trunks: any[] = Array.isArray(cfg.trunks) ? cfg.trunks.map((t: any) => ({ ...t })) : [];
-      let changed = false;
-      for (const t of trunks) {
-        if (!t) continue;
-        const isShsms = t.id === 'tshsms' || String(t.name || '').toLowerCase() === 'shsms' || t.type === 'SHSMS';
-        if (!isShsms) continue;
-        if (Array.isArray(t.activated)) {
-          const next = t.activated.filter((x: any) => x && String(x.did || '').replace(/\D/g, '') !== did);
-          if (next.length !== t.activated.length) { t.activated = next; changed = true; }
-        }
-        if (String(t.did || '').replace(/\D/g, '') === did) {
-          const first = Array.isArray(t.activated) && t.activated[0] && t.activated[0].did
-            ? String(t.activated[0].did)
-            : '—';
-          t.did = first;
-          changed = true;
-        }
-      }
-      if (changed) await this.store.save('trunks', trunks, me, false);
-    } catch { /* non-fatal */ }
+    await this.tenants.stripDidFromShsmsTrunks(did, me, me.tenantId);
     await this.tenants.reapply().catch(() => null);
     this.tenants.resetTenantCache(me.tenantId);
     return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
@@ -800,8 +815,10 @@ export class TenantsController {
     await this.db.didAssignment.delete({ where: { did } });
     await this.tenants.syncOutboundRemove(id, did, me.id).catch(() => null);
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'did.unassign', target: did, detail: { tenantId: id } as any } });
+    await this.tenants.stripDidFromShsmsTrunks(did, me, id);
     await this.tenants.reapply().catch(() => null);
-    return { ok: true, message: `شماره ${faDid(did)} آزاد شد` };
+    this.tenants.resetTenantCache(id);
+    return { ok: true, did, message: `شماره ${faDid(did)} آزاد شد` };
   }
 
   /** Create a user bound to a tenant (super-admin only). */

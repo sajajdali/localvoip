@@ -92,8 +92,16 @@ export class ShsmsActivationService {
     };
   }
 
-  async ensureTrunk(me: Me | null) {
-    const cfg = me?.tenantId ? await this.store.tenantAll(me.tenantId) : await this.store.all();
+  /**
+   * Ensure logical shsms trunk exists.
+   * Tenant users → their TenantConfig. Platform admin activating for a tenant → that tenant's config.
+   * Platform admin with no target → platform ConfigEntry.
+   */
+  async ensureTrunk(me: Me | null, forTenantId?: string | null) {
+    if (!me) throw new ForbiddenException('ورود لازم است');
+    const tenantId = me.tenantId || (forTenantId ? String(forTenantId).trim() : '') || null;
+    const saveMe = tenantId ? { ...me, tenantId } as Me : me;
+    const cfg = tenantId ? await this.store.tenantAll(tenantId) : await this.store.all();
     const trunks: any[] = Array.isArray(cfg.trunks) ? [...cfg.trunks] : [];
     const byId = trunks.findIndex(t => t && t.id === SHSMS_TRUNK_ID);
     const byName = trunks.findIndex(t => t && String(t.name || '').trim().toLowerCase() === SHSMS_TRUNK_NAME);
@@ -107,8 +115,7 @@ export class ShsmsActivationService {
       trunk = shsmsTrunkDefaults();
       trunks.push(trunk);
     }
-    if (!me) throw new ForbiddenException('ورود لازم است');
-    const r = await this.store.save('trunks', trunks, me, true);
+    const r = await this.store.save('trunks', trunks, saveMe, true);
     return { trunk, trunks: r.data, applied: r.applied !== false };
   }
 
@@ -185,7 +192,7 @@ export class ShsmsActivationService {
     if (other) {
       if (other.tenantId === tenantId) {
         // Already on this tenant — still ensure trunk + refresh activation meta (idempotent redeem).
-        const remembered = await this.rememberActivation(did, verified, me);
+        const remembered = await this.rememberActivation(did, verified, me, tenantId);
         if (bindUser && other.userId !== bindUser.id) {
           await this.db.didAssignment.update({ where: { did }, data: { userId: bindUser.id } });
         }
@@ -247,7 +254,7 @@ export class ShsmsActivationService {
       },
     });
 
-    const remembered = await this.rememberActivation(did, verified, me);
+    const remembered = await this.rememberActivation(did, verified, me, tenantId);
     await this.tenants.reapply().catch(() => null);
 
     return {
@@ -269,9 +276,9 @@ export class ShsmsActivationService {
     };
   }
 
-  /** Keep a short activation history on the shsms trunk (no secrets). */
-  private async rememberActivation(did: string, verified: ShsmsVerifyOk, me: Me | null) {
-    const ensured = await this.ensureTrunk(me);
+  /** Keep a short activation history on the shsms trunk (no secrets). Scoped to the destination tenant. */
+  private async rememberActivation(did: string, verified: ShsmsVerifyOk, me: Me | null, forTenantId?: string | null) {
+    const ensured = await this.ensureTrunk(me, forTenantId);
     const trunks: any[] = Array.isArray(ensured.trunks) ? [...ensured.trunks] : [];
     const idx = trunks.findIndex(t => t && t.id === SHSMS_TRUNK_ID);
     if (idx < 0) return { trunk: ensured.trunk, trunks: ensured.trunks };
@@ -288,7 +295,10 @@ export class ShsmsActivationService {
     // Prefer showing the latest DID on the card
     trunk.did = did;
     trunks[idx] = trunk;
-    const r = await this.store.save('trunks', trunks, me, false);
+    if (!me) return { trunk, trunks };
+    const tenantId = me.tenantId || (forTenantId ? String(forTenantId).trim() : '') || null;
+    const saveMe = tenantId ? { ...me, tenantId } as Me : me;
+    const r = await this.store.save('trunks', trunks, saveMe, false);
     const next = Array.isArray(r.data) ? r.data : trunks;
     return { trunk: next.find((t: any) => t.id === SHSMS_TRUNK_ID) || trunk, trunks: next };
   }

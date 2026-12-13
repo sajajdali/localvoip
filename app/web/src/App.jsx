@@ -3809,14 +3809,14 @@ class LiveApp extends React.Component {
     try {
       let r;
       if (ME.tenantId && (!opts.tenantId || opts.tenantId === ME.tenantId)) {
-        r = await api('/tenants/me/dids/' + encodeURIComponent(did), null, 'DELETE');
-        this.loadAccount();
+        r = await api('/tenants/me/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadAccount();
         await this.ensureTenantShsmsTrunk();
       } else {
         const tenantId = String(opts.tenantId || '').trim();
         if (!tenantId) { this.toast('مستأجر مشخص نیست'); return; }
-        r = await api('/tenants/' + tenantId + '/dids/' + encodeURIComponent(did), null, 'DELETE');
-        this.loadTenants();
+        r = await api('/tenants/' + tenantId + '/dids/' + encodeURIComponent(did), undefined, 'DELETE');
+        await this.loadTenants();
       }
       this.toast((r && r.message) || 'شماره آزاد شد');
       // Refresh trunk card activation meta if present

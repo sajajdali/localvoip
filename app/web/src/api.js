@@ -31,9 +31,10 @@ export const auth = {
 };
 
 export async function api(path, body, method) {
-  const opts = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { Authorization: 'Bearer ' + getToken() } };
+  // `null` means "no body" (common for DELETE). Sending JSON `null` breaks Nest body parsing (400).
+  const opts = { method: method || (body === undefined || body === null ? 'GET' : 'POST'), headers: { Authorization: 'Bearer ' + getToken() } };
   if (body instanceof FormData) opts.body = body;
-  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  else if (body !== undefined && body !== null) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   const r = await fetch('/api' + path, opts);
   if (r.status === 401 && path !== '/auth/login') { auth.logout(); throw new Error('نشست منقضی شد'); }
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
