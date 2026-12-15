@@ -8744,6 +8744,24 @@
 </div>
 </div>
 <div style="padding:16px;display:flex;flex-direction:column;gap:16px">
+<sc-if value="{{ vf.showDivertCli }}">
+<div style="display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:#F7F9FC;border:1px solid #E3E8EF;border-radius:12px">
+<div style="font-size:13px;font-weight:700;color:#0B2545">شماره خروجی دایورت</div>
+<div style="font-size:11.5px;color:#5B6B82;line-height:1.7">{{ vf.divertHint }}</div>
+<sc-if value="{{ vf.divertMulti }}">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0;margin-top:4px">با کدوم شماره میخوای دایورت بشه؟
+<sc-raw-select value="{{ vf.divertCli }}" sc-camel-on-change="{{ vf.setDivertCli }}" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#fff;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0;direction:ltr;text-align:right">
+<sc-for list="{{ vf.divertOpts }}" as="o">
+<option value="{{ o.id }}">{{ o.label }}</option>
+</sc-for>
+</sc-raw-select>
+</label>
+</sc-if>
+<sc-if value="{{ vf.divertSingle }}">
+<div style="font-family:'Noto Kufi Arabic',sans-serif;font-size:18px;font-weight:700;color:#0E7C7B;direction:ltr;text-align:right;margin-top:2px">{{ vf.divertCliFa }}</div>
+</sc-if>
+</div>
+</sc-if>
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px 18px">
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82;font-weight:600;min-width:0">زنگ اولیه داخلی (ثانیه)<input type="number" value="{{ vf.f.init }}" sc-camel-on-change="{{ vf.setInit }}" placeholder="" style="border:1px solid #E3E8EF;border-radius:10px;padding:9px 12px;background:#F7F9FC;font-size:13px;color:#16213A;outline:none;font-family:inherit;width:100%;min-width:0">
 </label>

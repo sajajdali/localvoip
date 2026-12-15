@@ -98,5 +98,5 @@ export function can(u: { role: string; perms?: Perms; tenantId?: string | null }
 /** VoIP collections → the section that owns them. */
 export const CONFIG_SECTION: Record<string, string> = {
   exts: 'vext', trunks: 'vtrunk', vqs: 'vqueue', ivrs: 'vivr', snds: 'vsound', routes: 'vroute', oroutes: 'vout',
-  tgroups: 'vtime', tconds: 'vtime', holidays: 'vtime', rgroups: 'vring', fmes: 'vfollow', blist: 'vblack', bset: 'vblack', survey: 'vsurvey', vmbox: 'vvm',
+  tgroups: 'vtime', tconds: 'vtime', holidays: 'vtime', rgroups: 'vring', fmes: 'vfollow', outcli: 'vfollow', blist: 'vblack', bset: 'vblack', survey: 'vsurvey', vmbox: 'vvm',
 };

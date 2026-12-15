@@ -14,7 +14,7 @@ import {
 import { syncDidOutbound } from './tenant-outbound';
 
 export const ARRAY_KEYS = ['exts', 'trunks', 'vqs', 'ivrs', 'snds', 'routes', 'oroutes', 'tgroups', 'tconds', 'holidays', 'rgroups', 'blist'] as const;
-export const OBJECT_KEYS = ['fmes', 'bset', 'survey', 'vmbox', 'prefagent'] as const;
+export const OBJECT_KEYS = ['fmes', 'bset', 'survey', 'vmbox', 'prefagent', 'outcli'] as const;
 
 /** Post-call survey: off until prompts are recorded. One 1..5 rating; a low score may leave a voice comment. */
 export const DEFAULT_SURVEY = {
@@ -41,6 +41,7 @@ function emptyKey(key: string) {
   if (key === 'survey') return DEFAULT_SURVEY;
   if (key === 'vmbox') return DEFAULT_VMBOX;
   if (key === 'prefagent') return { ...DEFAULT_PREFAGENT };
+  if (key === 'outcli') return { did: '' };
   return {};
 }
 
@@ -147,6 +148,14 @@ export class ConfigStore {
             base.vqs = base.vqs.map((q: any) => (q && q.tenantId === tp
               ? { ...q, prefRingSec: ringSec, prefNoAgentSnd: noAgentSnd }
               : q));
+          }
+        }
+        else if (key === 'outcli' && prefixed && typeof prefixed === 'object') {
+          // Preferred divert/outbound CLI for this tenant (must be one of their assigned DIDs).
+          const did = String((prefixed as any).did || '').replace(/\D/g, '');
+          if (did) {
+            base.outCliByTenant = base.outCliByTenant || {};
+            base.outCliByTenant[t.id] = did;
           }
         }
       }
@@ -283,11 +292,19 @@ export class ConfigStore {
 
       const cfg = await this.tenantAll(me.tenantId);
       const old = cfg[key];
-      const merged = this.merge(key, data, old);
+      let merged = this.merge(key, data, old);
       if (key === 'exts') {
         // Same dial number across tenants is OK — PJSIP identity is tenant-prefixed (sip).
         const seen = new Set<string>();
         for (const e of merged) { if (!e.n || seen.has(e.n)) throw new BadRequestException('شماره داخلی تکراری یا خالی است: ' + e.n); seen.add(e.n); }
+      }
+      if (key === 'outcli') {
+        const did = String(merged?.did || '').replace(/\D/g, '');
+        if (!did) throw new BadRequestException('شماره خروجی دایورت را انتخاب کنید');
+        const owned = await this.db.didAssignment.findMany({ where: { tenantId: me.tenantId }, select: { did: true } });
+        const allow = new Set(owned.map(d => String(d.did).replace(/\D/g, '')).filter(Boolean));
+        if (!allow.has(did)) throw new BadRequestException('این شماره به حساب شما اختصاص ندارد');
+        merged = { did };
       }
       await this.db.tenantConfig.upsert({
         where: { tenantId_key: { tenantId: me.tenantId, key } },

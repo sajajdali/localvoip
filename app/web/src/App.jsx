@@ -33,7 +33,7 @@ let OPS = [];
 const ROLE_LABEL = { admin: 'مدیر سامانه', supervisor: 'سرپرست مرکز تماس', operator: 'اپراتور', accounting: 'حسابداری', reception: 'پذیرش', emergency: 'پشتیبانی اضطراری' };
 const DEPT_REF = { accounting: 'acc', reception: 'rec', emergency: 'emg' };
 // Collections that mirror the Asterisk configuration; saved to /api/config/:key (admin only).
-const VOIP_KEYS = ['vmbox', 'survey', 'prefagent', 'oroutes', 'routes', 'tgroups', 'holidays', 'tconds', 'rgroups', 'fmes', 'blist', 'bset', 'exts', 'trunks', 'vqs', 'ivrs', 'snds'];
+const VOIP_KEYS = ['vmbox', 'survey', 'prefagent', 'outcli', 'oroutes', 'routes', 'tgroups', 'holidays', 'tconds', 'rgroups', 'fmes', 'blist', 'bset', 'exts', 'trunks', 'vqs', 'ivrs', 'snds'];
 // Live fields come from AMI and are never written back.
 const LIVE_FIELDS = { exts: ['st'], vqs: ['waiting', 'sla'], trunks: ['reg', 'used'] };
 const WORKFLOW_KEYS = ['follow', 'doneAt', 'notes'];
@@ -5752,13 +5752,33 @@ export default class App extends LiveApp {
   const tl=[];let tt=0;
   if(fsel){tl.push({t:'زنگ اولیه داخلی '+fsel.n,a:tt,b:tt+fm.init});tt+=fm.init;
    if(fm.strat==='ringall'){tl.push({t:'همزمان: '+fm.list.join('، '),a:tt,b:tt+fm.ring});tt+=fm.ring;}else fm.list.forEach(n=>{tl.push({t:lbl(n),a:tt,b:tt+fm.ring});tt+=fm.ring;});}
+  // Divert outbound CLI: which tenant DID presents on the mobile (AstDB ccoutcli).
+  const faDid=n=>String(n||'').replace(/\d/g,x=>'۰۱۲۳۴۵۶۷۸۹'[x]);
+  const rawDids=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
+  const divertDids=[...new Set(rawDids.map(d=>{
+    if(typeof d==='string')return dg(d);
+    return dg(d&&(d.did||d.number||d.n)||'');
+  }).filter(x=>x.length>=4))];
+  const outcliDid=dg((s.outcli&&s.outcli.did)||'');
+  const divertCli=divertDids.includes(outcliDid)?outcliDid:(divertDids[0]||'');
+  const setDivertCli=did=>{const d=dg(did);if(!d||!divertDids.includes(d))return;set({outcli:{did:d}});};
   const vf={rows:s.exts.map(e=>{const f=fmOf(e.n);return {...e,onT:tg(f.on),tog:()=>setFm(e.n,'on',!f.on),sum:f.on?f.list.length+' مقصد · '+(f.strat==='ringall'?'همزمان':'به ترتیب'):'غیرفعال',sumFg:f.on?'#3d6a0c':'#8b8e89',select:()=>set({selFm:e.n,fmIn:''}),...selS(fsel&&fsel.n===e.n)}}),
    has:!!fsel,ext:fsel||{},f:fm,dests,onT:tg(fm.on),togOn:()=>uf('on',!fm.on),cfT:tg(fm.confirm),togCf:()=>uf('confirm',!fm.confirm),anT:tg(fm.announce),togAn:()=>uf('announce',!fm.announce),
    setInit:e=>uf('init',+V(e)||0),setRing:e=>uf('ring',+V(e)||0),setStrat:e=>uf('strat',V(e)),setNa:e=>uf('na',V(e)),
    list:fm.list.map((n,i)=>({n,label:lbl(n),idx:i+1,up:()=>{if(i>0){const l=[...fm.list];[l[i-1],l[i]]=[l[i],l[i-1]];uf('list',l);}},down:()=>{if(i<fm.list.length-1){const l=[...fm.list];[l[i+1],l[i]]=[l[i],l[i+1]];uf('list',l);}},del:()=>uf('list',fm.list.filter((x,j)=>j!==i))})),
    quick:s.exts.filter(e=>!fm.list.includes(e.n)).map(e=>({n:e.n,add:()=>uf('list',[...fm.list,e.n])})),
    fmIn:s.fmIn,setIn:e=>set({fmIn:V(e)}),addIn:()=>{const d=dg(s.fmIn);if(d.length<3||fm.list.includes(d))return;uf('list',[...fm.list,d]);set({fmIn:''});},
-   tl:tl.map((x,i)=>({...x,range:x.a+' تا '+x.b+' ثانیه',idx:i+1})),naLabel:dl(fm.na),total:tt,save:()=>fsel&&this.toast('تنظیمات Follow Me داخلی '+fsel.n+' ذخیره شد')};
+   tl:tl.map((x,i)=>({...x,range:x.a+' تا '+x.b+' ثانیه',idx:i+1})),naLabel:dl(fm.na),total:tt,save:()=>fsel&&this.toast('تنظیمات Follow Me داخلی '+fsel.n+' ذخیره شد'),
+   showDivertCli:!!ME.tenantId&&divertDids.length>0,
+   divertMulti:divertDids.length>1,
+   divertSingle:divertDids.length===1,
+   divertCli,divertCliFa:faDid(divertCli),
+   divertOpts:divertDids.map(d=>({id:d,label:faDid(d)+(d===divertCli?' · انتخاب‌شده':'')})),
+   setDivertCli:e=>setDivertCli(V(e)),
+   divertHint:divertDids.length>1
+     ?'با کدوم شماره میخوای دایورت بشه؟ این شماره روی موبایل به‌عنوان تماس‌گیرنده دیده می‌شود.'
+     :(divertCli?'دایورت با شماره '+faDid(divertCli)+' (تنها شماره اختصاص‌یافته) انجام می‌شود.':'هنوز شماره‌ای به این حساب اختصاص داده نشده است.')
+  };
   // blacklist
   const bl=s.blist.filter(b=>!s.bq||b.num.includes(dg(s.bq)||'~')||(b.note||'').includes(s.bq));
   const vb={kpis:[{label:'شماره‌های مسدود',value:s.blist.length},{label:'تماس مسدودشده امروز',value:s.blist.reduce((a,b)=>a+b.today,0)},{label:'کل تماس‌های مسدودشده',value:s.blist.reduce((a,b)=>a+b.hits,0)},{label:'تماس‌های ناشناس',value:s.bset.anon?'مسدود':'مجاز'}],

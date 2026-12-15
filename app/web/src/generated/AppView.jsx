@@ -10399,6 +10399,25 @@ export default function AppView({ vm }) {
                     </div>
                   </div>
                   <div style={{padding: "16px", display: "flex", flexDirection: "column", gap: "16px"}}>
+                    {(vm.vf?.showDivertCli) ? (<>
+                      <div style={{display: "flex", flexDirection: "column", gap: "8px", padding: "12px 14px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px"}}>
+                        <div style={{fontSize: "13px", fontWeight: "700", color: "#0B2545"}}>{"شماره خروجی دایورت"}</div>
+                        <div style={{fontSize: "11.5px", color: "#5B6B82", lineHeight: "1.7"}}>{vm.vf?.divertHint}</div>
+                        {(vm.vf?.divertMulti) ? (<>
+                          <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0", marginTop: "4px"}}>
+                            {"با کدوم شماره میخوای دایورت بشه؟ "}
+                            <select value={vm.vf?.divertCli} onChange={vm.vf?.setDivertCli} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#fff", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0", direction: "ltr", textAlign: "right"}}>
+                              {(vm.vf?.divertOpts || []).map((o, __i15) => <React.Fragment key={__i15}>
+                                <option value={o?.id}>{o?.label}</option>
+                              </React.Fragment>)}
+                            </select>
+                          </label>
+                        </>) : null}
+                        {(vm.vf?.divertSingle) ? (<>
+                          <div style={{fontFamily: "'Noto Kufi Arabic',sans-serif", fontSize: "18px", fontWeight: "700", color: "#0E7C7B", direction: "ltr", textAlign: "right", marginTop: "2px"}}>{vm.vf?.divertCliFa}</div>
+                        </>) : null}
+                      </div>
+                    </>) : null}
                     <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(180px,1fr))", gap: "14px 18px"}}>
                       <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82", fontWeight: "600", minWidth: "0"}}>
                         {"زنگ اولیه داخلی (ثانیه)"}

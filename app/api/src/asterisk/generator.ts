@@ -14,6 +14,8 @@ export interface VoipConfig {
   didRoutes?: { did: string; tenantId: string; dest: string; name?: string; prefStart?: number }[];
   /** Per-tenant post-call survey configs (merged in ConfigStore.withDidRoutes). */
   tenantSurveys?: Record<string, any>;
+  /** Preferred outbound / divert CLI (DID digits) per tenant — AstDB ccoutcli. */
+  outCliByTenant?: Record<string, string>;
 }
 
 export interface Generated {
@@ -171,7 +173,10 @@ function pjsip(cfg: VoipConfig, warnings: string[]) {
     }
     L.push(`[${id}]`, 'type=aor', `contact=sip:${host}`, 'qualify_frequency=60', '');
     L.push(`[${id}]`, 'type=endpoint', 'transport=transport-udp', 'context=from-trunk', 'disallow=all', `allow=${codecs(t.codec).join(',')}`,
-      `aors=${id}`, 'direct_media=no', 'rtp_symmetric=yes', 'force_rport=yes', 'rewrite_contact=yes', 'send_rpid=yes', 'trust_id_inbound=yes', `dtmf_mode=${['inband', 'info', 'auto', 'rfc4733'].includes(t.dtmf) ? t.dtmf : 'rfc4733'}`);
+      `aors=${id}`, 'direct_media=no', 'rtp_symmetric=yes', 'force_rport=yes', 'rewrite_contact=yes',
+      // RPID + PAI so providers that ignore From still see CALLERID (tenant divert CLI).
+      'send_rpid=yes', 'send_pai=yes', 'trust_id_inbound=yes', `dtmf_mode=${['inband', 'info', 'auto', 'rfc4733'].includes(t.dtmf) ? t.dtmf : 'rfc4733'}`);
+    // Auth trunks need a fixed from_user for REGISTER; IP trunks leave from_user unset so CALLERID(num) is the SIP From.
     if (hasAuth) L.push(`outbound_auth=${id}-auth`, `from_user=${safe(t.user)}`, `from_domain=${host}`);
     // trunk reached over a second NIC: send RTP from (and advertise) that NIC's address
     const media = String(t.media || '').replace(/[^0-9.]/g, '');
@@ -1028,7 +1033,8 @@ export function generate(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: s
   }
   for (const [tid, dids] of didsByTenant) {
     if (!dids.length) continue;
-    astdb.ccoutcli[tid] = dids[0];
+    const preferred = digits(cfg.outCliByTenant?.[tid]);
+    astdb.ccoutcli[tid] = preferred && dids.includes(preferred) ? preferred : dids[0];
     for (const did of dids) astdb.ccoutdid[`${tid}_${did}`] = '1';
   }
   return {

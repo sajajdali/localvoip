@@ -69,4 +69,27 @@ describe('dialplan tenant outbound isolation', () => {
     assert.match(ext, new RegExp('\\[cc-queue-' + qid + '\\]'));
     assert.match(ext, /Dial\(PJSIP\/\$\{CC_PREFEXT\},40/);
   });
+
+  it('honors outCliByTenant when DID is in the allow-list', () => {
+    const tid = 'cmwt46nsg0002qmn1vekjxww1';
+    const cfg: any = {
+      exts: [],
+      trunks: [{ id: 't31985', on: true, host: '10.183.101.233', did: '31985001', type: 'SIP', codec: 'alaw' }],
+      vqs: [], ivrs: [], snds: [], routes: [],
+      oroutes: [
+        { id: 'a', on: true, pats: TENANT_OUT_PATS, trunk: 't31985', cli: '31985000', did: '31985000', auto: true, tenantId: tid },
+        { id: 'b', on: true, pats: TENANT_OUT_PATS, trunk: 't31985', cli: '31985001', did: '31985001', auto: true, tenantId: tid },
+      ],
+      tgroups: [], tconds: [], holidays: [], rgroups: [], fmes: {}, blist: [], bset: {},
+      didRoutes: [
+        { did: '31985000', tenantId: tid, dest: 'hang', name: 'A' },
+        { did: '31985001', tenantId: tid, dest: 'hang', name: 'B' },
+      ],
+      outCliByTenant: { [tid]: '31985001' },
+    };
+    const g = generate(cfg, { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp' });
+    assert.equal(g.astdb.ccoutcli[tid], '31985001');
+    assert.match(g.files['pjsip.conf'], /send_pai=yes/);
+    assert.doesNotMatch(g.files['pjsip.conf'], /\[trunk-t31985\][\s\S]*from_user=/);
+  });
 });

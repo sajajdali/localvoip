@@ -7,7 +7,7 @@ export const DID_POOL_PREFIX = '31985';
 
 export const TENANT_CONFIG_KEYS = [
   'exts', 'trunks', 'vqs', 'ivrs', 'snds', 'routes', 'oroutes', 'tgroups', 'tconds', 'holidays',
-  'rgroups', 'blist', 'fmes', 'bset', 'survey', 'vmbox', 'booking', 'prefagent',
+  'rgroups', 'blist', 'fmes', 'bset', 'survey', 'vmbox', 'booking', 'prefagent', 'outcli',
 ] as const;
 export type TenantConfigKey = (typeof TENANT_CONFIG_KEYS)[number];
 
@@ -145,7 +145,7 @@ export function featureAllows(features: TenantFeatures | null | undefined, key: 
   if (key === 'vqs' || key === 'vqueue') return !!f.queues;
   if (key === 'exts' || key === 'vext') return !!f.exts;
   if (key === 'routes' || key === 'vroute' || key === 'inbound') return !!f.inbound;
-  if (key === 'oroutes' || key === 'vout' || key === 'outbound') return !!f.outbound;
+  if (key === 'oroutes' || key === 'vout' || key === 'outbound' || key === 'outcli') return !!f.outbound;
   if (key === 'recordings') return !!f.recordings;
   return true;
 }
