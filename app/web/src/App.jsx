@@ -4212,32 +4212,130 @@ class LiveApp extends React.Component {
     } catch (_) { /* ignore — user can still tap «ترانک shsms» */ }
   }
 
-  /** Release a DID: tenant self-service or admin for a given tenant. Confirm first. */
-  async deleteAssignedDid(opts = {}) {
+  /** Open double-confirm flow before releasing a DID (never delete on a single click). */
+  deleteAssignedDid(opts = {}) {
     const did = String(opts.did || '').replace(/\D/g, '');
     if (!did) return;
-    const label = opts.label || did;
-    if (!confirm('شماره «' + label + '» حذف (آزاد) شود؟')) return;
+    const label = String(opts.label || did).replace(/\D/g, '') || did;
+    this.setState({
+      didDel: {
+        did,
+        label,
+        tenantId: opts.tenantId || ME.tenantId || '',
+        step: 1,
+        typed: '',
+        busy: false,
+        err: '',
+      },
+    });
+  }
+
+  /** Execute DID release after both confirmations (DB + oroute/dialplan via API). */
+  async runDidDelete() {
+    const m = this.state.didDel;
+    if (!m || m.busy || m.step !== 2) return;
+    const did = String(m.did || '').replace(/\D/g, '');
+    if (!did) return;
+    const typed = String(m.typed || '').replace(/[۰-۹]/g, x => '۰۱۲۳۴۵۶۷۸۹'.indexOf(x)).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '');
+    if (typed !== did) {
+      this.setState({ didDel: { ...m, err: 'شماره واردشده با «' + did + '» یکی نیست' } });
+      return;
+    }
+    this.setState({ didDel: { ...m, busy: true, err: '' } });
     try {
       let r;
-      if (ME.tenantId && (!opts.tenantId || opts.tenantId === ME.tenantId)) {
+      if (ME.tenantId && (!m.tenantId || m.tenantId === ME.tenantId)) {
         r = await api('/tenants/me/dids/' + encodeURIComponent(did), undefined, 'DELETE');
         await this.loadAccount();
       } else {
-        const tenantId = String(opts.tenantId || '').trim();
-        if (!tenantId) { this.toast('مستأجر مشخص نیست'); return; }
+        const tenantId = String(m.tenantId || '').trim();
+        if (!tenantId) { this.setState({ didDel: { ...m, busy: false, err: 'مستأجر مشخص نیست' } }); return; }
         r = await api('/tenants/' + tenantId + '/dids/' + encodeURIComponent(did), undefined, 'DELETE');
         await this.loadTenants();
       }
+      this.setState({ didDel: null });
       this.toast((r && r.message) || 'شماره آزاد شد');
-      // Refresh trunk card activation meta if present
       if (Array.isArray(this.state.trunks)) {
         try {
           const cfg = await api('/bootstrap');
           if (cfg && cfg.config && cfg.config.trunks) this.applyRemote({ trunks: cfg.config.trunks });
         } catch (_) { /* ignore */ }
       }
-    } catch (e) { this.toast(e.message || 'حذف شماره ناموفق بود'); }
+    } catch (e) {
+      this.setState(st => st.didDel ? { didDel: { ...st.didDel, busy: false, err: e.message || 'حذف شماره ناموفق بود' } } : null);
+    }
+  }
+
+  renderDidDelModal() {
+    const m = this.state.didDel;
+    if (!m) return null;
+    const fa = n => String(n || '').replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
+    const didFa = fa(m.label || m.did);
+    const set = (o) => this.setState({ didDel: { ...m, err: '', ...o } });
+    const close = () => { if (!m.busy) this.setState({ didDel: null }); };
+    const typedOk = String(m.typed || '').replace(/[۰-۹]/g, x => '۰۱۲۳۴۵۶۷۸۹'.indexOf(x)).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '') === String(m.did || '').replace(/\D/g, '');
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={close}
+        style={{ position: 'fixed', inset: 0, zIndex: 250, background: 'rgba(11,37,69,.52)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl' }}
+      >
+        <div
+          onClick={e => e.stopPropagation()}
+          style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 20, padding: '22px 22px 18px', boxShadow: '0 28px 60px -28px rgba(11,37,69,.55)', display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#B42318', background: '#fdeceb', border: '1px solid #f5c2c0', padding: '3px 10px', borderRadius: 999, width: 'max-content', marginBottom: 8 }}>
+              {m.step === 1 ? 'تأیید اول · حذف شماره' : 'تأیید دوم · حذف قطعی'}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 17, color: '#0B2545', fontFamily: "'Noto Kufi Arabic',sans-serif" }}>
+              {m.step === 1 ? 'حذف شماره از حساب؟' : 'تأیید نهایی حذف'}
+            </div>
+            <div style={{ fontSize: 12.5, color: '#5B6B82', marginTop: 6, lineHeight: 1.85 }}>
+              {m.step === 1
+                ? <>شماره <b dir="ltr" style={{ display: 'inline-block' }}>{didFa}</b> از این مستأجر آزاد می‌شود و از مسیر خروجی/دیال‌پلن برداشته می‌شود. این کار روی مستأجرهای دیگر اثر ندارد.</>
+                : <>برای تأیید قطعی، شماره <b dir="ltr" style={{ display: 'inline-block' }}>{didFa}</b> را در کادر زیر تایپ کنید. تا وقتی شماره را وارد نکنید حذف انجام نمی‌شود.</>}
+            </div>
+          </div>
+          {m.step === 2 ? (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#5B6B82', fontWeight: 600 }}>
+              تایپ شماره برای تأیید
+              <input
+                value={m.typed || ''}
+                onChange={e => set({ typed: e.target.value })}
+                onKeyDown={e => { if (e.key === 'Enter' && typedOk && !m.busy) this.runDidDelete(); }}
+                dir="ltr"
+                autoFocus
+                placeholder={m.did}
+                disabled={!!m.busy}
+                style={{ border: '1px solid #E3E8EF', borderRadius: 12, padding: '10px 12px', background: '#F7F9FC', fontSize: 14, fontWeight: 700, color: '#16213A', outline: 'none', fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', textAlign: 'left' }}
+              />
+            </label>
+          ) : null}
+          {m.err ? <div style={{ fontSize: 12.5, color: '#b42318', background: '#fdeceb', border: '1px solid #f5c2c0', borderRadius: 10, padding: '8px 10px', lineHeight: 1.7 }}>{m.err}</div> : null}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            {m.step === 1 ? (
+              <button type="button" disabled={!!m.busy} onClick={() => set({ step: 2 })} style={{ border: 'none', background: 'linear-gradient(135deg,#B42318,#912018)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13 }}>
+                بله، ادامه به تأیید دوم
+              </button>
+            ) : (
+              <button type="button" disabled={!!m.busy || !typedOk} onClick={() => this.runDidDelete()} style={{ border: 'none', background: 'linear-gradient(135deg,#B42318,#912018)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: m.busy || !typedOk ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: 13, opacity: m.busy || !typedOk ? 0.5 : 1 }}>
+                {m.busy ? 'در حال حذف…' : 'حذف قطعی شماره'}
+              </button>
+            )}
+            {m.step === 2 ? (
+              <button type="button" disabled={!!m.busy} onClick={() => set({ step: 1, typed: '' })} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13 }}>
+                بازگشت
+              </button>
+            ) : null}
+            <button type="button" disabled={!!m.busy} onClick={close} style={{ border: '1px solid #E3E8EF', background: '#fff', color: '#0B2545', padding: '10px 14px', borderRadius: 12, cursor: m.busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 13, marginRight: 'auto' }}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   /** Open modal to paste an shsms activation code only (no user/tenant picker). */
@@ -5396,6 +5494,7 @@ class LiveApp extends React.Component {
         {this.renderStorageWarnBanner()}
         {body}
         {this.renderShsmsActModal()}
+        {this.renderDidDelModal()}
         {this.renderTrunkOnboarding()}
       </>
     );
@@ -5734,6 +5833,14 @@ export default class App extends LiveApp {
   const needTenantPick=false; // add-number is always code-only; tenant is implied (or set by admin card/modal)
   const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
   const tenantDidList=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
+  const faDid=n=>String(n||'').replace(/\d/g,x=>'۰۱۲۳۴۵۶۷۸۹'[x]);
+  const mkDidRow=(did,tenantId)=>({
+    did,didFa:faDid(did),hint:'DID اختصاص‌یافته به این حساب',
+    del:()=>this.deleteAssignedDid({did,tenantId:tenantId||ME.tenantId||undefined,label:did}),
+  });
+  const tenantDidRows=ME.tenantId
+    ? tenantDidList.map(d=>String((d&&d.did)||d||'').replace(/\D/g,'')).filter(Boolean).map(did=>mkDidRow(did,ME.tenantId))
+    : [];
   const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
    isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
    showShsmsActivate:formIsShsms&&!!ME.tenantId,
@@ -5743,6 +5850,9 @@ export default class App extends LiveApp {
    actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
    setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
    tenants:[],
+   hasDidList:tenantDidRows.length>0,
+   didListCount:faDid(tenantDidRows.length),
+   didList:tenantDidRows,
    add:openF('trunk',{name:'',prov:'',host:'',ch:'8',did:''}),
    addShsms:()=>{
      const exists=(s.trunks||[]).some(t=>t.id==='tshsms'||isShsmsName(t.name));
@@ -5777,8 +5887,8 @@ export default class App extends LiveApp {
      const shsms=t.id==='tshsms'||isShsmsName(t.name)||t.type==='SHSMS'||String(t.prov||'').toLowerCase()==='shsms';
      const activated=Array.isArray(t.activated)?t.activated:[];
      const didSource=ME.tenantId
-       ? tenantDidList.map(d=>({did:d.did||d})).filter(x=>x.did)
-       : activated.map(a=>({did:a.did})).filter(x=>x.did);
+       ? tenantDidList.map(d=>({did:d.did||d,tenantId:ME.tenantId})).filter(x=>x.did)
+       : activated.map(a=>({did:a.did,tenantId:a.tenantId})).filter(x=>x.did);
      const showShsmsActivate=!!(shsms&&ME.tenantId);
      const emptyShsms=shsms&&this.isEmptyShsmsPlaceholder(t)&&didSource.length===0;
      return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick:false,showShsmsActivate,
@@ -5799,9 +5909,8 @@ export default class App extends LiveApp {
       showAttachedOnly:false,
       hasDidRows:shsms&&didSource.length>0,
       didRows:shsms?didSource.map(x=>({
-        did:x.did,
-        del:()=>this.deleteAssignedDid({did:x.did,tenantId:ME.tenantId||undefined,label:x.did}),
-      })):[],
+        ...mkDidRow(String(x.did).replace(/\D/g,''),x.tenantId||ME.tenantId),
+      })).filter(x=>x.did):[],
      };
    })};
   const vq={formOpen:fm.kind==='queue',f:fm,set:setFm,cancel,strats:Object.keys(STRAT).map(k=>({id:k,label:STRAT[k]})),sounds:sndOpts,dests:this.mkDests(s),

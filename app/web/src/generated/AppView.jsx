@@ -9268,6 +9268,28 @@ export default function AppView({ vm }) {
                 </div>
               </React.Fragment>)}
             </div>
+            {(vm.vt?.hasDidList) ? (<>
+              <div style={{background: "#fff", border: "1px solid #E3E8EF", borderRadius: "16px", boxShadow: "0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22)"}}>
+                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "15px 20px", borderBottom: "1px solid #EEF1F5"}}>
+                  <div style={{minWidth: "0"}}>
+                    <div style={{fontSize: "14px", fontWeight: "700", color: "#0B2545"}}>{"شماره‌های اختصاص‌یافته"}</div>
+                    <div style={{fontSize: "12px", color: "#5B6B82", marginTop: "4px", lineHeight: "1.7"}}>{"شماره‌های DID این حساب؛ برای حذف هر ردیف دو بار تأیید لازم است."}</div>
+                  </div>
+                  <span style={{fontSize: "12px", fontWeight: "700", color: "#0A5C5B", background: "#E3F2F1", border: "1px solid #C7E6E3", padding: "4px 10px", borderRadius: "999px", whiteSpace: "nowrap"}}>{vm.vt?.didListCount}{" شماره"}</span>
+                </div>
+                <div style={{padding: "8px 12px 12px", display: "flex", flexDirection: "column", gap: "8px"}}>
+                  {(vm.vt?.didList || []).map((row, __i9) => <React.Fragment key={__i9}>
+                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", padding: "12px 14px", background: "#F7F9FC", border: "1px solid #E3E8EF", borderRadius: "12px"}}>
+                      <div style={{minWidth: "0"}}>
+                        <div style={{fontSize: "15px", fontWeight: "800", color: "#0B2545", direction: "ltr", textAlign: "right", fontVariantNumeric: "tabular-nums"}}>{row?.didFa}</div>
+                        <div style={{fontSize: "11.5px", color: "#5B6B82", marginTop: "3px"}}>{row?.hint}</div>
+                      </div>
+                      <button onClick={row?.del} style={{border: "1px solid #f5c2c0", background: "#fff", color: "#B42318", padding: "8px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap"}}>{"حذف شماره"}</button>
+                    </div>
+                  </React.Fragment>)}
+                </div>
+              </div>
+            </>) : null}
             {(vm.vt?.formOpen) ? (<>
               <div style={{background: "#fff", border: "1px solid #E3E8EF", borderRadius: "16px", boxShadow: "0 1px 2px rgba(11,37,69,.04),0 14px 34px -20px rgba(11,37,69,.22)", borderTop: "3px solid #0E7C7B"}}>
                 <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "15px 20px", background: "transparent", borderBottom: "1px solid #EEF1F5", borderRadius: "16px 16px 0 0"}}>
@@ -9389,8 +9411,16 @@ export default function AppView({ vm }) {
                           </select>
                         </label>
                         <button onClick={t?.activate} style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", border: "none", background: "linear-gradient(135deg,#0E7C7B,#0A5C5B)", color: "#fff", padding: "9px 14px", borderRadius: "10px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit"}}>{t?.actBusyLabel}</button>
-                        {(t?.hasActivated) ? (<>
-                          <div style={{fontSize: "11.5px", color: "#5B6B82", lineHeight: "1.7"}}>{"آخرین شماره‌ها: "}{t?.activatedText}</div>
+                        {(t?.hasDidRows) ? (<>
+                          <div style={{display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px"}}>
+                            <div style={{fontSize: "11.5px", fontWeight: "700", color: "#5B6B82"}}>{"شماره‌های فعال این ترانک"}</div>
+                            {(t?.didRows || []).map((row, __i14) => <React.Fragment key={__i14}>
+                              <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "8px 10px", background: "#fff", border: "1px solid #E3E8EF", borderRadius: "10px"}}>
+                                <span style={{fontSize: "13px", fontWeight: "800", color: "#0B2545", direction: "ltr", textAlign: "right", fontVariantNumeric: "tabular-nums"}}>{row?.didFa}</span>
+                                <button onClick={row?.del} style={{border: "none", background: "none", padding: "0", color: "#B42318", fontSize: "12px", fontWeight: "700", cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", textUnderlineOffset: "3px"}}>{"حذف"}</button>
+                              </div>
+                            </React.Fragment>)}
+                          </div>
                         </>) : null}
                       </div>
                     </>) : null}
