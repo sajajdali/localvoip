@@ -4169,7 +4169,7 @@ class LiveApp extends React.Component {
     const tenantId = String(ME.tenantId || opts.tenantId || '').trim();
     const quiet = !!opts.quiet;
     if (!code) { if (!quiet) this.toast('کد فعال‌سازی shsms را بچسبانید'); return null; }
-    if (!tenantId) { if (!quiet) this.toast('مستأجر مقصد را انتخاب کنید'); return null; }
+    if (!tenantId) { if (!quiet) this.toast('حساب مستأجر مشخص نیست'); return null; }
     if (this.state.shsmsActBusy) return null;
     this.setState({ shsmsActBusy: true });
     try {
@@ -4184,7 +4184,6 @@ class LiveApp extends React.Component {
       this.setState({
         shsmsActBusy: false,
         shsmsActCode: '',
-        shsmsActTenant: tenantId,
         form: opts.keepForm ? this.state.form : null,
         trActCode: { ...(this.state.trActCode || {}), [opts.trunkId || 'tshsms']: '' },
       });
@@ -4341,7 +4340,7 @@ class LiveApp extends React.Component {
   /** Open modal to paste an shsms activation code only (no user/tenant picker). */
   openShsmsActModal(opts = {}) {
     const tenantId = String(opts.tenantId || ME.tenantId || '').trim();
-    if (!tenantId) { this.toast('مستأجر مقصد مشخص نیست'); return; }
+    if (!tenantId) { this.toast('حساب مستأجر مشخص نیست'); return; }
     this.setState({
       shsmsModal: {
         tenantId,
@@ -5830,8 +5829,7 @@ export default class App extends LiveApp {
 
   const isShsmsName=n=>String(n||'').trim().toLowerCase()==='shsms';
   const formIsShsms=fm.kind==='trunk'&&isShsmsName(fm.name);
-  const needTenantPick=false; // add-number is always code-only; tenant is implied (or set by admin card/modal)
-  const defaultActTenant=ME.tenantId||s.shsmsActTenant||'';
+  // Tenant for SHSMS activate is implied by login (ME.tenantId) or admin modal that already knows the tenant.
   const tenantDidList=(s.accountData&&s.accountData.dids)||(this.tenantInfo&&this.tenantInfo.dids)||[];
   const faDid=n=>String(n||'').replace(/\d/g,x=>'۰۱۲۳۴۵۶۷۸۹'[x]);
   const mkDidRow=(did,tenantId)=>({
@@ -5842,14 +5840,13 @@ export default class App extends LiveApp {
     ? tenantDidList.map(d=>String((d&&d.did)||d||'').replace(/\D/g,'')).filter(Boolean).map(did=>mkDidRow(did,ME.tenantId))
     : [];
   const vt={formOpen:fm.kind==='trunk',f:fm,set:setFm,cancel,
-   isShsms:formIsShsms,notShsms:!formIsShsms,needTenantPick,
+   isShsms:formIsShsms,notShsms:!formIsShsms,
    showShsmsActivate:formIsShsms&&!!ME.tenantId,
    formTitle:formIsShsms?'ترانک shsms · فعال‌سازی شماره':'ترانک جدید',
    saveLabel:formIsShsms?(String(s.shsmsActCode||'').trim()?'تأیید کد و افزودن شماره':'ذخیره ترانک shsms'):'ذخیره',
    actHint:formIsShsms&&ME.tenantId?'کد ۶۴ کاراکتری را از پنل shsms بچسبانید تا شماره به حساب شما افزوده شود.':'',
-   actCode:s.shsmsActCode||'',actTenant:defaultActTenant,
-   setActCode:e=>set({shsmsActCode:e.target.value}),setActTenant:e=>set({shsmsActTenant:e.target.value}),
-   tenants:[],
+   actCode:s.shsmsActCode||'',
+   setActCode:e=>set({shsmsActCode:e.target.value}),
    hasDidList:tenantDidRows.length>0,
    didListCount:faDid(tenantDidRows.length),
    didList:tenantDidRows,
@@ -5860,13 +5857,13 @@ export default class App extends LiveApp {
        if(ME.tenantId){this.openShsmsActModal({tenantId:ME.tenantId,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''});return;}
        this.toast('ترانک shsms از قبل هست؛ کد را روی کارت ترانک بچسبانید');set({page:'vtrunk',form:null});return;
      }
-     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:'',shsmsActTenant:defaultActTenant});
+     set({form:{kind:'trunk',name:'shsms',prov:'shsms',host:'—',ch:'30',did:'',type:'SHSMS'},shsmsActCode:''});
    },
    save:async()=>{
      if(!fm.name)return;
      if(formIsShsms){
        const code=String(s.shsmsActCode||'').trim();
-       if(code){this.activateShsmsNumber({code,tenantId:defaultActTenant||ME.tenantId,trunkId:'tshsms'});return;}
+       if(code){this.activateShsmsNumber({code,tenantId:ME.tenantId,trunkId:'tshsms'});return;}
        try{
          const r=await api('/trunks/shsms/ensure',{});
          if(r.trunks)this.applyRemote({trunks:r.trunks});
@@ -5891,7 +5888,7 @@ export default class App extends LiveApp {
        : activated.map(a=>({did:a.did,tenantId:a.tenantId})).filter(x=>x.did);
      const showShsmsActivate=!!(shsms&&ME.tenantId);
      const emptyShsms=shsms&&this.isEmptyShsmsPlaceholder(t)&&didSource.length===0;
-     return {...t,isShsms:shsms,notShsms:!shsms,needTenantPick:false,showShsmsActivate,
+     return {...t,isShsms:shsms,notShsms:!shsms,showShsmsActivate,
       stO:!t.on?{label:'غیرفعال',fg:'#55585c',bg:'#efefed'}:emptyShsms?{label:'فعال‌نشده',fg:'#8a5a00',bg:'#fbf1dc'}:shsms?{label:'shsms',fg:'#0A5C5B',bg:'#E3F2F1'}:t.reg?{label:'ثبت‌شده',fg:'#3d6a0c',bg:'#eaf4dc'}:{label:'در انتظار ثبت',fg:'#8a5a00',bg:'#fbf1dc'},
       w:(t.on?t.used/t.ch*100:0)+'%',chText:(t.on?t.used:0)+' / '+t.ch,onT:tg(t.on),
       tog:()=>upd('trunks',l=>l.map(x=>x.id===t.id?{...x,on:!x.on}:x)),
@@ -5899,11 +5896,9 @@ export default class App extends LiveApp {
       testText:s.trTest[t.id]||'',hasTest:!!s.trTest[t.id],test:()=>this.testTrunk(t),
       actCode:(s.trActCode&&s.trActCode[t.id])||'',
       setActCode:e=>set({trActCode:{...(s.trActCode||{}),[t.id]:e.target.value}}),
-      actTenant:defaultActTenant,
-      setActTenant:e=>set({shsmsActTenant:e.target.value}),
       actBusyLabel:s.shsmsActBusy?'در حال تأیید…':'تأیید کد و افزودن شماره',
-      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:ME.tenantId||defaultActTenant,trunkId:t.id}),
-      openAddNumber:()=>this.openShsmsActModal({tenantId:ME.tenantId||defaultActTenant,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''}),
+      activate:()=>this.activateShsmsNumber({code:(s.trActCode&&s.trActCode[t.id])||'',tenantId:ME.tenantId,trunkId:t.id}),
+      openAddNumber:()=>this.openShsmsActModal({tenantId:ME.tenantId,tenantName:(this.tenantInfo&&this.tenantInfo.name)||''}),
       hasActivated:didSource.length>0,
       activatedText:didSource.map(x=>x.did).slice(0,5).join(' · ')||'—',
       showAttachedOnly:false,
