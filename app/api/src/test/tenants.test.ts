@@ -120,15 +120,19 @@ describe('feature flags + id prefix', () => {
   it('defaults all features on', () => {
     const f = cleanFeatures(null);
     assert.equal(f.booking, true);
+    assert.equal(f.zibayar, true);
+    assert.equal(f.opconn, true);
     assert.equal(f.ai, true);
     assert.equal(f.api, true);
     assert.equal(featureAllows(f, 'booking'), true);
+    assert.equal(featureAllows(f, 'prefagent'), true);
     assert.equal(featureAllows({ ...f, booking: false }, 'booking'), false);
+    assert.equal(featureAllows({ ...f, zibayar: false }, 'prefagent'), false);
     assert.equal(featureAllows({ ...f, queues: false }, 'vqs'), false);
   });
   it('tenant admin gets AI/integration settings when features on', () => {
     const p = tenantAdminPerms();
-    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv', 'vtrunk']) {
+    for (const s of ['vai', 'vagent', 'vcrm', 'vapi', 'vsms', 'ai', 'aiconv', 'vtrunk', 'opconn', 'breport', 'bsurvey', 'bookings', 'vbook']) {
       assert.ok(p[s]?.includes('view'), s + ' missing');
     }
     for (const s of PLATFORM_SECTIONS) assert.equal(p[s], undefined);
@@ -139,6 +143,14 @@ describe('feature flags + id prefix', () => {
       assert.equal(p[s], undefined, s + ' should be stripped');
     }
     assert.ok(p.vext?.includes('view'));
+  });
+  it('tenant admin loses zibayar report and booking menus when those features are off', () => {
+    const p = tenantAdminPerms({ ...cleanFeatures(null), opconn: false, booking: false, zibayar: false });
+    for (const s of ['opconn', 'bookings', 'vbook', 'breport', 'bsurvey']) {
+      assert.equal(p[s], undefined, s + ' should be stripped');
+    }
+    assert.ok(p.reports?.includes('view'));
+    assert.equal(featureAllows({ ...cleanFeatures(null), zibayar: false }, 'prefagent'), false);
   });
   it('prefixes entity ids per tenant without collision', () => {
     const a = prefixEntityId('tenantAAA', 'q1');

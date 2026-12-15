@@ -109,6 +109,9 @@ export function tenantAdminPerms(features?: TenantFeatures | null): Perms {
     vvm: ['view', 'edit'] as Action[],
     vbook: ['view', 'edit'] as Action[],
     bookings: ['view', 'edit'] as Action[],
+    breport: ['view'] as Action[],
+    bsurvey: ['view', 'edit'] as Action[],
+    opconn: ['view'] as Action[],
     vout: ['view'] as Action[],
     users: ['view', 'add', 'edit', 'delete'] as Action[],
     // Integrations / AI (tenant-scoped settings; gated by feature flags below)

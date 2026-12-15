@@ -116,7 +116,7 @@ export class OpConnController {
 
   /** Full Zibayar inbound report (also powers «ارتباط با اپراتورها» aggregates). */
   @Get('opconn')
-  @Perm('reports')
+  @Perm('opconn')
   async opconn(
     @CurrentUser() me: Me,
     @Query('from') from: string,
@@ -402,7 +402,7 @@ export class OpConnController {
 
   /** Alias: same payload, Zibayar-focused name for bookmarks / docs. */
   @Get('zibayar')
-  @Perm('reports')
+  @Perm('opconn')
   zibayar(
     @CurrentUser() me: Me,
     @Query('from') from: string,

@@ -13,6 +13,8 @@ export type TenantConfigKey = (typeof TENANT_CONFIG_KEYS)[number];
 
 export const DEFAULT_TENANT_FEATURES = {
   booking: true,
+  zibayar: true,
+  opconn: true,
   ivr: true,
   queues: true,
   exts: true,
@@ -31,6 +33,8 @@ export type TenantFeatures = typeof DEFAULT_TENANT_FEATURES;
 /** Human labels for admin create/edit UI (Persian). */
 export const TENANT_FEATURE_LABELS: Record<keyof TenantFeatures, string> = {
   booking: 'نوبت‌دهی تلفنی',
+  zibayar: 'زیبایار (زنگ به عامل)',
+  opconn: 'پیگیری زیبایار (گزارش اتصال)',
   ivr: 'منوی IVR',
   queues: 'صف‌ها',
   exts: 'داخلی‌ها',
@@ -141,6 +145,8 @@ export function cleanFeatures(raw: any): TenantFeatures {
 export function featureAllows(features: TenantFeatures | null | undefined, key: TenantConfigKey | string): boolean {
   const f = features || DEFAULT_TENANT_FEATURES;
   if (key === 'booking') return !!f.booking;
+  if (key === 'prefagent' || key === 'zibayar') return !!f.zibayar;
+  if (key === 'opconn') return !!f.opconn;
   if (key === 'ivrs' || key === 'vivr') return !!f.ivr;
   if (key === 'vqs' || key === 'vqueue') return !!f.queues;
   if (key === 'exts' || key === 'vext') return !!f.exts;
@@ -153,6 +159,8 @@ export function featureAllows(features: TenantFeatures | null | undefined, key: 
 /** Panel section keys gated by a tenant feature flag. */
 export const FEATURE_SECTIONS: Record<keyof TenantFeatures, string[]> = {
   booking: ['bookings', 'vbook', 'breport', 'bsurvey'],
+  zibayar: [],
+  opconn: ['opconn'],
   ivr: ['vivr'],
   queues: ['vqueue'],
   exts: ['vext'],

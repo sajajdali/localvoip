@@ -1747,7 +1747,7 @@ async function rangeRows(db: PrismaService, from?: string, to?: string) {
 }
 
 /** «گزارش نوبت‌دهی» (reports menu): funnel, where callers stop, days / hours / weekdays, choices, surveys, errors. */
-@Perm('reports')
+@Perm('breport')
 @Controller('booking-report')
 export class BookingReportController {
   constructor(private db: PrismaService) {}

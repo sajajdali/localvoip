@@ -14,7 +14,7 @@ let ME = { id: '', name: '', ext: '', role: 'operator', perms: {} };
 const REF_TOPICS_FA = { appt: 'نوبت‌دهی / تغییر نوبت', postop: 'پیگیری بعد از عمل', medical: 'سؤال پزشکی', finance: 'امور مالی و پرداخت', complaint: 'شکایت / نارضایتی', doctor: 'درخواست تماس با پزشک', docs: 'مدارک و پرونده', urgent: 'موضوع فوری / اورژانسی', other: 'سایر' };
 let SECTIONS = [];
 // page → the permission section that guards it
-const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'reports', creports: 'calls', bookings: 'bookings', breport: 'reports', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', storagePkgs: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
+const PAGE_SECTION = { calls: 'calls', file: 'calls', inbound: 'inbound', live: 'live', voice: 'voice', unreached: 'unreached', reports: 'reports', days: 'reports', opconn: 'opconn', creports: 'calls', bookings: 'bookings', breport: 'breport', bsurvey: 'bsurvey', aiops: 'coach', vvm: 'vvm', vsms: 'vsms', refs: 'refer', survey: 'survey', ai: 'ai', aiconv: 'aiconv', sys: 'sys', usage: 'usage', users: 'users', tenants: 'tenants', dids: 'tenants', storagePkgs: 'tenants', vai: 'vai', vagent: 'vagent', vbook: 'vbook', vcrm: 'vcrm', vapi: 'vapi', billing: 'billing', vbackup: 'vbackup', vsurvey: 'vsurvey', vext: 'vext', vtrunk: 'vtrunk', vqueue: 'vqueue', vivr: 'vivr', vsound: 'vsound', vroute: 'vroute', vout: 'vout', vtime: 'vtime', vring: 'vring', vfollow: 'vfollow', vblack: 'vblack' };
 const VOIP_SECTIONS = ['vext', 'vtrunk', 'vqueue', 'vivr', 'vsound', 'vroute', 'vout', 'vtime', 'vring', 'vfollow', 'vblack', 'vsurvey', 'vvm'];
 const SETTING_SECTIONS = [...VOIP_SECTIONS, 'vai', 'vbook', 'vcrm', 'vapi', 'vsms', 'billing', 'usage', 'vbackup', 'sys', 'users', 'tenants'];
 const PLATFORM_SECTIONS = new Set(['tenants', 'vbackup', 'billing', 'usage', 'sys']);
@@ -4608,7 +4608,8 @@ class LiveApp extends React.Component {
     };
     const toggleFeatLocal = (key) => setF({ features: { ...f.features, [key]: !f.features[key] } });
     const toggleFeatLive = async (t, key) => {
-      const features = { ...(t.features || d.featureDefaults || {}), [key]: !(t.features && t.features[key]) };
+      const cur = { ...(d.featureDefaults || {}), ...(t.features || {}) };
+      const features = { ...cur, [key]: !cur[key] };
       try { await api('/tenants/' + t.id + '/features', { features }, 'PUT'); this.toast('قابلیت‌ها ذخیره شد'); this.loadTenants(); }
       catch (e) { this.toast(e.message); }
     };
@@ -4950,7 +4951,8 @@ class LiveApp extends React.Component {
                               </div>
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                                 {featKeys.map(k => {
-                                  const on = t.features ? t.features[k] !== false : true;
+                                  const merged = { ...(d.featureDefaults || {}), ...(t.features || {}) };
+                                  const on = merged[k] !== false;
                                   return (
                                     <button key={k} type="button" onClick={() => toggleFeatLive(t, k)} title="کلیک برای روشن/خاموش" style={{ border: '1px solid ' + (on ? '#9FCFCC' : '#E3E8EF'), background: on ? '#E3F2F1' : '#fff', color: on ? '#0A5C5B' : '#7A889C', borderRadius: 999, padding: '4px 10px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>
                                       {labels[k]} {on ? '✓' : '✗'}
