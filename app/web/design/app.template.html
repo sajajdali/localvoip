@@ -5959,6 +5959,8 @@
 </label>
 <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">داخلی (اختیاری)<input value="{{ uv.form.f.ext }}" sc-camel-on-change="{{ uv.form.set.ext }}" placeholder="مثلاً 101" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
 </label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5B6B82">موبایل بازیابی رمز (اختیاری)<input value="{{ uv.form.f.phone }}" sc-camel-on-change="{{ uv.form.set.phone }}" placeholder="09121234567" style="border:1px solid #E3E8EF;border-radius:10px;padding:10px 12px;font-size:13px;outline:none;background:#fff;color:#16213A;font-family:inherit;width:100%;direction:ltr;text-align:left">
+</label>
 </div>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
 <span style="font-size:12px;color:#5B6B82">قالب دسترسی:</span>
@@ -6036,6 +6038,9 @@
 <div style="font-size:12px;color:#0A5C5B;font-weight:600">{{ u.title }}</div>
 </sc-if>
 <div style="font-size:12px;color:#5B6B82;direction:ltr;text-align:right">{{ u.username }}</div>
+<sc-if value="{{ u.hasPhone }}">
+<div style="font-size:11px;color:#7A889C;direction:ltr;text-align:right">{{ u.phone }}</div>
+</sc-if>
 </sc-raw-td>
 <sc-raw-td data-label="داخلی" style="padding:11px 12px;font-size:13px;border-bottom:1px solid #EEF1F5;white-space:nowrap">{{ u.ext }}</sc-raw-td>
 <sc-raw-td data-label="نقش" style="padding:11px 12px;font-size:13px;border-bottom:1px solid #EEF1F5;white-space:nowrap">

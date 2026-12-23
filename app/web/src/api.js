@@ -36,7 +36,7 @@ export async function api(path, body, method) {
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined && body !== null) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   const r = await fetch('/api' + path, opts);
-  if (r.status === 401 && path !== '/auth/login') { auth.logout(); throw new Error('نشست منقضی شد'); }
+  if (r.status === 401 && path !== '/auth/login' && path !== '/auth/forgot' && path !== '/auth/reset') { auth.logout(); throw new Error('نشست منقضی شد'); }
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
     const err = new Error((data && data.message) ? [].concat(data.message).join('، ') : 'خطای سرور (' + r.status + ')');

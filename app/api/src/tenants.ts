@@ -5,6 +5,7 @@ import { AllowPaywall, CurrentUser, Me, Roles, forgetUser, isSuperAdmin } from '
 import { ConfigStore } from './config';
 import { Action, Perms, cleanPerms, rolePerms } from './perms';
 import { PrismaService } from './prisma.service';
+import { normalizeIranMobile } from './password-reset';
 import {
   DEFAULT_TENANT_FEATURES, DID_POOL_MAX, DID_POOL_MIN, DID_POOL_PREFIX, FEATURE_SECTIONS, PLAN_PERIODS, TENANT_FEATURE_LABELS,
   cleanFeatures, cleanPlanPeriod, didFromSuffix, extendExpiry, isPoolDid, normalizePoolDid, planLabel, tenantAccess, type TenantFeatures,
@@ -253,7 +254,7 @@ export class TenantsService {
         orderBy: { did: 'asc' },
         include: { user: { select: { id: true, username: true, name: true } } },
       }),
-      this.db.user.findMany({ where: { tenantId: { not: null } }, select: { id: true, username: true, name: true, role: true, active: true, tenantId: true } }),
+      this.db.user.findMany({ where: { tenantId: { not: null } }, select: { id: true, username: true, name: true, role: true, active: true, tenantId: true, phone: true } }),
       this.db.call.groupBy({
         by: ['tenantId'],
         where: { tenantId: { not: null } },
@@ -333,7 +334,7 @@ export class TenantsService {
         lastActivityAt,
         dids: tDids,
         users: (usersBy.get(t.id) || []).map(u => ({
-          id: u.id, username: u.username, name: u.name, role: u.role, active: u.active,
+          id: u.id, username: u.username, name: u.name, role: u.role, active: u.active, phone: u.phone || '',
           dids: didsByUser.get(u.id) || [],
         })),
       };
@@ -729,6 +730,10 @@ export class TenantsController {
     const password = String(b.password || '');
     if (!password) throw new BadRequestException('کلمه عبور را وارد کنید');
     if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
+    if (b.phone !== undefined && b.phone !== '' && b.phone !== null && !normalizeIranMobile(b.phone)) {
+      throw new BadRequestException('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود');
+    }
+    const phone = normalizeIranMobile(b.phone) || null;
 
     // Manual DID suffix assign is disabled — numbers are added only via SHSMS activation codes.
     if (b.didSuffix || b.suffix || (Array.isArray(b.didSuffixes) && b.didSuffixes.length) || (Array.isArray(b.extraSuffixes) && b.extraSuffixes.length) || b.did) {
@@ -764,6 +769,7 @@ export class TenantsController {
         name: String(b.userName || name).trim().slice(0, 60),
         role: 'admin',
         tenantId: t.id,
+        phone,
         password: await bcrypt.hash(password, 10),
         perms: tenantAdminPerms(features) as any,
       },
@@ -945,7 +951,7 @@ export class TenantsController {
   @Put(':id/credentials')
   async updateCredentials(
     @Param('id') id: string,
-    @Body() b: { userId?: string; username?: string; password?: string },
+    @Body() b: { userId?: string; username?: string; password?: string; phone?: string },
     @CurrentUser() me: Me,
   ) {
     this.assertSuper(me);
@@ -964,7 +970,7 @@ export class TenantsController {
       target = users.find(u => u.role === 'admin') || users[0];
     }
 
-    const data: { username?: string; password?: string } = {};
+    const data: { username?: string; password?: string; phone?: string | null } = {};
     if (b.username !== undefined) {
       const username = String(b.username || '').trim().toLowerCase();
       if (!username) throw new BadRequestException('نام کاربری را وارد کنید');
@@ -980,8 +986,14 @@ export class TenantsController {
       if (password.length < 6) throw new BadRequestException('کلمه عبور حداقل ۶ کاراکتر باشد');
       data.password = await bcrypt.hash(password, 10);
     }
-    if (!data.username && !data.password) {
-      throw new BadRequestException('نام کاربری یا کلمه عبور جدید را وارد کنید');
+    if (b.phone !== undefined) {
+      if (b.phone !== '' && b.phone !== null && !normalizeIranMobile(b.phone)) {
+        throw new BadRequestException('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود');
+      }
+      data.phone = normalizeIranMobile(b.phone) || null;
+    }
+    if (!data.username && !data.password && data.phone === undefined) {
+      throw new BadRequestException('نام کاربری، کلمه عبور یا موبایل جدید را وارد کنید');
     }
 
     const updated = await this.db.user.update({ where: { id: target.id }, data });

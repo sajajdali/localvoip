@@ -12,6 +12,8 @@ model User {
   username  String   @unique
   password  String
   name      String
+  /// Iranian mobile for password-reset SMS (09xxxxxxxxx). Empty = reset cannot send.
+  phone     String?
   role      String // admin | supervisor | operator | accounting | reception | emergency
   ext       String?
   title     String? // shown under the name after login, instead of «role · extension»

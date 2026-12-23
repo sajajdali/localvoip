@@ -5,6 +5,7 @@ import { CurrentUser, Me, Perm, forgetUser, isSuperAdmin } from './auth';
 import { SECTIONS, cleanPerms, permsOf, rolePerms } from './perms';
 import { PrismaService } from './prisma.service';
 import { tenantAdminPerms } from './tenants';
+import { normalizeIranMobile } from './password-reset';
 
 const ROLES = ['admin', 'supervisor', 'operator'];
 const ROLE_LABEL: Record<string, string> = { admin: 'مدیر', supervisor: 'سرپرست', operator: 'اپراتور' };
@@ -25,7 +26,7 @@ export class UsersController {
     return {
       sections: SECTIONS, roles: ROLES.map(r => ({ id: r, label: ROLE_LABEL[r], perms: rolePerms(r) })),
       users: users.map(u => ({
-        id: u.id, username: u.username, name: u.name, title: u.title || '', role: u.role, ext: u.ext,
+        id: u.id, username: u.username, name: u.name, title: u.title || '', role: u.role, ext: u.ext, phone: u.phone || '',
         apiId: u.apiId || '', announceSnd: u.announceSnd || '', queueAnnounceSnd: u.queueAnnounceSnd || '',
         active: u.active, tenantId: u.tenantId || null, perms: permsOf(u), custom: !!u.perms && u.role !== 'admin', lastLogin: last.get(u.id) || null,
       })),
@@ -42,6 +43,7 @@ export class UsersController {
     if (b.role !== undefined && !ROLES.includes(b.role)) throw new BadRequestException('نقش نامعتبر است');
     if (b.password !== undefined && b.password !== '' && String(b.password).length < 6) throw new BadRequestException('رمز عبور حداقل ۶ کاراکتر باشد');
     if (b.ext !== undefined && b.ext !== '' && b.ext !== null && !/^\d{2,6}$/.test(String(b.ext))) throw new BadRequestException('شماره داخلی نامعتبر است');
+    if (b.phone !== undefined && b.phone !== '' && b.phone !== null && !normalizeIranMobile(b.phone)) throw new BadRequestException('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود');
     if (b.apiId !== undefined && b.apiId !== '' && b.apiId !== null) {
       const apiId = String(b.apiId).trim();
       if (!/^[A-Za-z0-9._-]{1,64}$/.test(apiId)) throw new BadRequestException('api id فقط حروف، عدد، نقطه، خط تیره و زیرخط باشد (حداکثر ۶۴)');
@@ -104,9 +106,10 @@ export class UsersController {
     const apiId = b.apiId !== undefined && b.apiId !== null && String(b.apiId).trim() ? String(b.apiId).trim() : null;
     const announceSnd = b.announceSnd !== undefined && b.announceSnd !== null && String(b.announceSnd).trim() ? String(b.announceSnd).trim() : null;
     const queueAnnounceSnd = b.queueAnnounceSnd !== undefined && b.queueAnnounceSnd !== null && String(b.queueAnnounceSnd).trim() ? String(b.queueAnnounceSnd).trim() : null;
+    const phone = normalizeIranMobile(b.phone) || null;
     const u = await this.db.user.create({ data: {
       username, name: String(b.name).trim().slice(0, 60), title: String(b.title || '').trim().slice(0, 60) || null, role,
-      ext: b.ext ? String(b.ext) : null, apiId, announceSnd, queueAnnounceSnd, active: b.active !== false, tenantId,
+      ext: b.ext ? String(b.ext) : null, phone, apiId, announceSnd, queueAnnounceSnd, active: b.active !== false, tenantId,
       password: await bcrypt.hash(String(b.password), 10), perms: perms as any,
     } });
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'user.create', target: u.username, detail: { role, tenantId, apiId, announceSnd, queueAnnounceSnd, perms: role === 'admin' && !tenantId ? 'all' : perms } as any } });
@@ -128,6 +131,7 @@ export class UsersController {
     if (b.username !== undefined) data.username = username;
     if (b.name !== undefined) data.name = String(b.name).trim().slice(0, 60) || cur.name;
     if (b.ext !== undefined) data.ext = b.ext ? String(b.ext) : null;
+    if (b.phone !== undefined) data.phone = normalizeIranMobile(b.phone) || null;
     if (b.title !== undefined) data.title = String(b.title || '').trim().slice(0, 60) || null;
     if (b.apiId !== undefined) data.apiId = b.apiId !== null && String(b.apiId).trim() ? String(b.apiId).trim() : null;
     if (b.announceSnd !== undefined) data.announceSnd = b.announceSnd !== null && String(b.announceSnd).trim() ? String(b.announceSnd).trim() : null;

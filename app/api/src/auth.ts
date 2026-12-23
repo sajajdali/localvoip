@@ -190,6 +190,15 @@ function captchaSvg(code: string) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block"><rect width="100%" height="100%" fill="#F7F9FC"/>${g}</svg>`;
 }
 
+/** One-use captcha check. Public password-reset requests use the same challenge as login. */
+export function consumeCaptcha(id: string, code: string) {
+  const now = Date.now();
+  const c = captchas.get(String(id || ''));
+  captchas.delete(String(id || ''));
+  if (!c || c.exp < now) throw new BadRequestException('کد امنیتی منقضی شده است؛ کد جدید را وارد کنید');
+  if (latin(code || '') !== c.code) throw new BadRequestException('کد امنیتی اشتباه است');
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private db: PrismaService) {}

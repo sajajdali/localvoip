@@ -6780,6 +6780,10 @@ export default function AppView({ vm }) {
                       {"داخلی (اختیاری)"}
                       <input value={vm.uv?.form?.f?.ext} onChange={vm.uv?.form?.set?.ext} placeholder="مثلاً 101" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%", direction: "ltr", textAlign: "left"}} />
                     </label>
+                    <label style={{display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", color: "#5B6B82"}}>
+                      {"موبایل بازیابی رمز (اختیاری)"}
+                      <input value={vm.uv?.form?.f?.phone} onChange={vm.uv?.form?.set?.phone} placeholder="09121234567" style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "10px 12px", fontSize: "13px", outline: "none", background: "#fff", color: "#16213A", fontFamily: "inherit", width: "100%", direction: "ltr", textAlign: "left"}} />
+                    </label>
                   </div>
                   <div style={{display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap"}}>
                     <span style={{fontSize: "12px", color: "#5B6B82"}}>{"قالب دسترسی:"}</span>
@@ -6858,6 +6862,9 @@ export default function AppView({ vm }) {
                               <div style={{fontSize: "12px", color: "#0A5C5B", fontWeight: "600"}}>{u?.title}</div>
                             </>) : null}
                             <div style={{fontSize: "12px", color: "#5B6B82", direction: "ltr", textAlign: "right"}}>{u?.username}</div>
+                            {(u?.hasPhone) ? (<>
+                              <div style={{fontSize: "11px", color: "#7A889C", direction: "ltr", textAlign: "right"}}>{u?.phone}</div>
+                            </>) : null}
                           </td>
                           <td data-label="داخلی" style={{padding: "11px 12px", fontSize: "13px", borderBottom: "1px solid #EEF1F5", whiteSpace: "nowrap"}}>{u?.ext}</td>
                           <td data-label="نقش" style={{padding: "11px 12px", fontSize: "13px", borderBottom: "1px solid #EEF1F5", whiteSpace: "nowrap"}}>

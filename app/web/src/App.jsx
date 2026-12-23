@@ -3643,9 +3643,9 @@ class LiveApp extends React.Component {
     const when = iso => { if (!iso) return 'هرگز'; const t = new Date(iso); return fa(jStr(t) + ' · ' + jpad(t.getHours()) + ':' + jpad(t.getMinutes())); };
     const f = s.uEdit;
     const canAdd = CAN('users', 'add'), canEdit = CAN('users', 'edit'), canDel = CAN('users', 'delete');
-    const open = u => this.setState({ uEdit: u ? { id: u.id, username: u.username, name: u.name, title: u.title || '', ext: u.ext || '', apiId: u.apiId || '', announceSnd: u.announceSnd || '', queueAnnounceSnd: u.queueAnnounceSnd || '', role: u.role, active: u.active, password: '', perms: JSON.parse(JSON.stringify(u.perms || {})) } : { id: null, username: '', name: '', title: '', ext: '', apiId: '', announceSnd: '', queueAnnounceSnd: '', role: 'operator', active: true, password: '', perms: JSON.parse(JSON.stringify(d.roles.find(r => r.id === 'operator').perms)) } });
+    const open = u => this.setState({ uEdit: u ? { id: u.id, username: u.username, name: u.name, title: u.title || '', ext: u.ext || '', phone: u.phone || '', apiId: u.apiId || '', announceSnd: u.announceSnd || '', queueAnnounceSnd: u.queueAnnounceSnd || '', role: u.role, active: u.active, password: '', perms: JSON.parse(JSON.stringify(u.perms || {})) } : { id: null, username: '', name: '', title: '', ext: '', phone: '', apiId: '', announceSnd: '', queueAnnounceSnd: '', role: 'operator', active: true, password: '', perms: JSON.parse(JSON.stringify(d.roles.find(r => r.id === 'operator').perms)) } });
     const users = d.users.map(u => ({
-      name: u.name, title: u.title || '', hasTitle: !!u.title, username: u.username, ext: u.ext ? fa(u.ext) : '—',
+      name: u.name, title: u.title || '', hasTitle: !!u.title, username: u.username, ext: u.ext ? fa(u.ext) : '—', phone: u.phone || '', hasPhone: !!u.phone,
       apiId: u.apiId || '', hasApiId: !!u.apiId, apiIdText: u.apiId || '—',
       hasAnnounce: !!u.announceSnd, announceLabel: u.announceSnd ? ((s.snds || []).find(x => x.id === u.announceSnd) || {}).name || u.announceSnd : '',
       hasQueueAnnounce: !!u.queueAnnounceSnd, queueAnnounceLabel: u.queueAnnounceSnd ? ((s.snds || []).find(x => x.id === u.queueAnnounceSnd) || {}).name || u.queueAnnounceSnd : '',
@@ -3696,7 +3696,7 @@ class LiveApp extends React.Component {
       const announceOpts = [{ v: '', label: '— بدون پیام اعلام —' }, ...snds.map(x => ({ v: x.id, label: x.name }))];
       form = {
         isNew: !f.id, title: f.id ? 'ویرایش کاربر' : 'کاربر جدید', f, isAdmin, notAdmin: !isAdmin, self: f.id === ME.id,
-        set: Object.fromEntries(['name', 'title', 'username', 'password', 'ext', 'apiId'].map(k => [k, e => setF({ [k]: e.target.value })])),
+        set: Object.fromEntries(['name', 'title', 'username', 'password', 'ext', 'phone', 'apiId'].map(k => [k, e => setF({ [k]: e.target.value })])),
         setAnnounce: e => setF({ announceSnd: e.target.value }),
         setQueueAnnounce: e => setF({ queueAnnounceSnd: e.target.value }),
         announceOpts,
@@ -3712,7 +3712,7 @@ class LiveApp extends React.Component {
         cancel: () => this.setState({ uEdit: null }),
         save: async () => {
           const body = {
-            name: f.name, title: f.title, username: f.username, ext: f.ext,
+            name: f.name, title: f.title, username: f.username, ext: f.ext, phone: f.phone,
             apiId: f.apiId, announceSnd: f.announceSnd, queueAnnounceSnd: f.queueAnnounceSnd,
             role: f.role, active: f.active, perms: f.perms, ...(f.password ? { password: f.password } : {}),
           };
@@ -4571,7 +4571,7 @@ class LiveApp extends React.Component {
       { id: '1y', label: '۱ سال' }, { id: '2y', label: '۲ سال' }, { id: '3y', label: '۳ سال' },
     ];
     const blankForm = () => ({
-      mode: 'create', id: null, name: '', slug: '', defaultDest: '', username: '', password: '', userName: '',
+      mode: 'create', id: null, name: '', slug: '', defaultDest: '', username: '', password: '', userName: '', phone: '',
       credUserId: '', note: '', planPeriod: '1m', priceToman: '500000',
       features: { ...((d && d.featureDefaults) || { booking: true, ivr: true, queues: true, exts: true, inbound: true, outbound: true, recordings: true }) },
       confirm: false, createdLogin: null,
@@ -4604,7 +4604,7 @@ class LiveApp extends React.Component {
       this.setState({
         tnForm: {
           mode: 'edit', id: t.id, name: t.name, slug: t.slug, defaultDest: t.defaultDest || '', note: t.note || '',
-          username: u ? u.username : '', password: '', userName: u ? (u.name || '') : '', credUserId: u ? u.id : '',
+          username: u ? u.username : '', password: '', userName: u ? (u.name || '') : '', phone: u ? (u.phone || '') : '', credUserId: u ? u.id : '',
           planPeriod: t.planPeriod || '1m', priceToman: String(t.priceToman || 0),
           features: { ...(d.featureDefaults || {}), ...(t.features || {}) },
           confirm: false, createdLogin: null, active: t.active, locked: !!t.locked,
@@ -4732,6 +4732,7 @@ class LiveApp extends React.Component {
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام کاربری<input value={f.username} onChange={e => setF({ username: e.target.value })} dir="ltr" placeholder="clinic1" style={{ ...inp, textAlign: 'left' }} /></label>
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>کلمه عبور<input type="password" value={f.password} onChange={e => setF({ password: e.target.value })} style={inp} /></label>
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام نمایشی<input value={f.userName} onChange={e => setF({ userName: e.target.value })} placeholder={f.name || 'مدیر مستأجر'} style={inp} /></label>
+                    <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>موبایل بازیابی رمز<input value={f.phone || ''} onChange={e => setF({ phone: e.target.value })} dir="ltr" placeholder="09121234567" style={{ ...inp, textAlign: 'left' }} /></label>
                   </div>
                 </div>
               )}
@@ -4742,8 +4743,9 @@ class LiveApp extends React.Component {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>نام کاربری<input value={f.username || ''} onChange={e => setF({ username: e.target.value })} dir="ltr" placeholder="clinic1" style={{ ...inp, textAlign: 'left' }} /></label>
                     <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>رمز جدید (خالی = بدون تغییر)<input type="password" value={f.password || ''} onChange={e => setF({ password: e.target.value })} placeholder="••••••" style={inp} /></label>
+                    <label style={{ fontSize: 11, color: '#5B6B82', display: 'flex', flexDirection: 'column', gap: 4 }}>موبایل بازیابی رمز<input value={f.phone || ''} onChange={e => setF({ phone: e.target.value })} dir="ltr" placeholder="09121234567" style={{ ...inp, textAlign: 'left' }} /></label>
                   </div>
-                  <div style={{ fontSize: 11, color: '#7A889C', marginTop: 6 }}>با ذخیرهٔ تغییرات، نام کاربری و/یا رمز کاربر اصلی این مستأجر به‌روز می‌شود.</div>
+                  <div style={{ fontSize: 11, color: '#7A889C', marginTop: 6 }}>با ذخیرهٔ تغییرات، نام کاربری، رمز و/یا موبایل کاربر اصلی این مستأجر به‌روز می‌شود. موبایل برای پیامک کد فراموشی رمز لازم است.</div>
                 </div>
               )}
 
@@ -4802,7 +4804,7 @@ class LiveApp extends React.Component {
                       if (!f.confirm) { this.toast('ابتدا تأیید را بزنید'); return; }
                       const r = await api('/tenants', {
                         name: f.name, slug: f.slug || undefined, defaultDest: f.defaultDest,
-                        username: f.username, password: f.password, userName: f.userName || f.name,
+                        username: f.username, password: f.password, userName: f.userName || f.name, phone: f.phone || '',
                         features: f.features, planPeriod: f.planPeriod,
                         priceToman: Number(f.priceToman || 0), note: f.note,
                       });
@@ -4827,7 +4829,8 @@ class LiveApp extends React.Component {
                       if (f.credUserId) credBody.userId = f.credUserId;
                       if (nextUser && (!curUser || nextUser !== String(curUser.username || '').toLowerCase())) credBody.username = nextUser;
                       if (String(f.password || '')) credBody.password = f.password;
-                      if (credBody.username || credBody.password) {
+                      if (String(f.phone || '') !== String((curUser && curUser.phone) || '')) credBody.phone = f.phone || '';
+                      if (credBody.username || credBody.password || credBody.phone !== undefined) {
                         const cr = await api('/tenants/' + f.id + '/credentials', credBody, 'PUT');
                         this.toast(cr.message || 'تغییرات و اطلاعات ورود ذخیره شد');
                       } else {
