@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# Pull-based deploy for localvoip on سرور لوکال (192.168.89.50).
+# Fetches GitHub, refuses to overwrite a drifted live tree, rebuilds, restarts callcenter-api only.
+set -euo pipefail
+
+ENV_FILE=${VOIP_GIT_DEPLOY_ENV:-/etc/callcenter/git-deploy.env}
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  set -a; . "$ENV_FILE"; set +a
+fi
+
+REPO_DIR=${REPO_DIR:-/opt/localvoip}
+RUNTIME_DIR=${RUNTIME_DIR:-/opt/callcenter}
+REMOTE=${REMOTE:-origin}
+REMOTE_URL=${REMOTE_URL:-https://github.com/sajajdali/localvoip.git}
+DEPLOY_BRANCH=${DEPLOY_BRANCH:-main}
+STATE_DIR=${STATE_DIR:-/var/lib/callcenter/git-deploy}
+LOG_FILE=${LOG_FILE:-/var/log/callcenter/git-deploy.log}
+HEALTH_URL=${HEALTH_URL:-https://127.0.0.1/api/health}
+
+DRY_RUN=0
+PROBE_BRANCH=""
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --probe-branch=*) PROBE_BRANCH=${arg#--probe-branch=} ;;
+    *) echo "unknown arg: $arg" >&2; exit 2 ;;
+  esac
+done
+
+mkdir -p "$STATE_DIR" "$(dirname "$LOG_FILE")"
+LOCK_FILE="$STATE_DIR/deploy.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "$(date -Is) skip: deploy already running" | tee -a "$LOG_FILE"
+  exit 0
+fi
+
+log() { echo "$(date -Is) $*" | tee -a "$LOG_FILE"; }
+
+host_ok() {
+  local ip
+  ip=$(hostname -I 2>/dev/null || true)
+  [[ "$ip" == *"192.168.89.50"* ]] || { log "refuse: not سرور لوکال (hostname -I=$ip)"; exit 1; }
+  [[ "$(hostname)" == "saman" ]] || { log "refuse: unexpected hostname $(hostname)"; exit 1; }
+}
+
+source_manifest() {
+  local root=$1
+  (cd "$root" && find . \
+    \( -path './api/node_modules' -o -path './web/node_modules' -o -path './api/dist' -o -path './web/dist' -o -path './backup' \) -prune -o \
+    -type f ! -name '.DS_Store' -print0 | sort -z | xargs -0 sha256sum)
+}
+
+live_matches_tree() {
+  local tree=$1
+  local live_m tree_m
+  live_m=$(mktemp)
+  tree_m=$(mktemp)
+  source_manifest "$RUNTIME_DIR" > "$live_m"
+  source_manifest "$tree" > "$tree_m"
+  if cmp -s "$live_m" "$tree_m"; then
+    rm -f "$live_m" "$tree_m"
+    return 0
+  fi
+  log "live source differs from candidate tree; refusing overwrite"
+  diff -u "$live_m" "$tree_m" | head -n 80 | tee -a "$LOG_FILE" || true
+  rm -f "$live_m" "$tree_m"
+  return 1
+}
+
+host_ok
+
+if [[ "$REMOTE_URL" == *"voip-local"* ]]; then
+  log "refuse: REMOTE_URL still points at voip-local; expected localvoip"
+  exit 1
+fi
+
+if [[ ! -d "$REPO_DIR/.git" ]]; then
+  log "refuse: $REPO_DIR is not a git checkout"
+  exit 1
+fi
+
+if [[ -n "$(git -C "$REPO_DIR" status --porcelain)" ]]; then
+  log "refuse: $REPO_DIR has local uncommitted changes"
+  git -C "$REPO_DIR" status --porcelain | tee -a "$LOG_FILE"
+  exit 1
+fi
+
+current_url=$(git -C "$REPO_DIR" remote get-url "$REMOTE" 2>/dev/null || true)
+if [[ "$current_url" != "$REMOTE_URL" ]]; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "dry-run: would set $REMOTE url to $REMOTE_URL (now $current_url)"
+  else
+    git -C "$REPO_DIR" remote set-url "$REMOTE" "$REMOTE_URL"
+    log "set $REMOTE url to $REMOTE_URL"
+  fi
+fi
+
+fetch_spec=$(git -C "$REPO_DIR" config --get-all remote.origin.fetch || true)
+if [[ "$fetch_spec" != "+refs/heads/*:refs/remotes/origin/*" ]]; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "dry-run: would broaden fetch refspec (now $fetch_spec)"
+  else
+    git -C "$REPO_DIR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+    log "broadened fetch refspec to all branches"
+  fi
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  log "dry-run: git fetch $REMOTE --prune"
+fi
+GIT_TERMINAL_PROMPT=0 git -C "$REPO_DIR" fetch "$REMOTE" --prune
+
+BRANCH=${PROBE_BRANCH:-$DEPLOY_BRANCH}
+REMOTE_REF="$REMOTE/$BRANCH"
+if ! git -C "$REPO_DIR" rev-parse --verify "$REMOTE_REF" >/dev/null 2>&1; then
+  log "wait: $REMOTE_REF is not on GitHub yet; live /opt/callcenter left unchanged"
+  exit 0
+fi
+
+NEW_SHA=$(git -C "$REPO_DIR" rev-parse "$REMOTE_REF")
+OLD_SHA=""
+[[ -f "$STATE_DIR/deployed.sha" ]] && OLD_SHA=$(cat "$STATE_DIR/deployed.sha")
+
+WORKDIR=$(mktemp -d)
+chmod 755 "$WORKDIR"
+API_HELD=0
+DEPLOY_OK=0
+ROLLBACK=""
+cleanup() {
+  local rc=$?
+  rm -rf "$WORKDIR"
+  # If a deploy stopped the API and then failed, put the previous tree back and start login again.
+  if [[ "$DEPLOY_OK" -eq 0 && "$API_HELD" -eq 1 ]]; then
+    if [[ -n "$ROLLBACK" && -d "$ROLLBACK/runtime" ]]; then
+      sudo systemctl stop callcenter-api || true
+      rsync -a --delete --exclude backup "$ROLLBACK/runtime/" "$RUNTIME_DIR/" || true
+      chmod 755 "$RUNTIME_DIR" || true
+    fi
+    sudo systemctl start callcenter-api || true
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+extract_app_tree() {
+  local ref=$1 dest=$2
+  if git -C "$REPO_DIR" cat-file -e "$ref:app/api" 2>/dev/null; then
+    git -C "$REPO_DIR" archive "$ref:app" | tar -x -C "$dest"
+  elif git -C "$REPO_DIR" cat-file -e "$ref:api" 2>/dev/null; then
+    git -C "$REPO_DIR" archive "$ref" | tar -x -C "$dest"
+  else
+    log "refuse: $ref has neither app/api nor api; live left unchanged"
+    exit 1
+  fi
+}
+extract_app_tree "$REMOTE_REF" "$WORKDIR"
+
+if [[ -n "$PROBE_BRANCH" ]]; then
+  log "probe: $REMOTE_REF $NEW_SHA"
+  if live_matches_tree "$WORKDIR"; then
+    log "probe: live source matches $REMOTE_REF"
+    exit 0
+  fi
+  log "probe: live source does not match $REMOTE_REF"
+  exit 0
+fi
+
+if [[ "$NEW_SHA" == "$OLD_SHA" ]]; then
+  log "noop: already deployed $NEW_SHA ($BRANCH)"
+  exit 0
+fi
+
+if ! live_matches_tree "$WORKDIR"; then
+  if [[ -z "$OLD_SHA" ]]; then
+    log "hold: first deploy of $BRANCH@$NEW_SHA would change live files; not overwriting"
+    exit 0
+  fi
+  # After a recorded baseline, a live drift vs the new tree is still a refuse:
+  # someone changed /opt/callcenter by rsync or hand.
+  BASE_TREE=$(mktemp -d)
+  chmod 755 "$BASE_TREE"
+  if git -C "$REPO_DIR" cat-file -e "$OLD_SHA^{commit}" 2>/dev/null; then
+    extract_app_tree "$OLD_SHA" "$BASE_TREE"
+    if ! live_matches_tree "$BASE_TREE"; then
+      log "hold: live /opt/callcenter drifted from last deployed $OLD_SHA; not overwriting"
+      rm -rf "$BASE_TREE"
+      exit 0
+    fi
+  fi
+  rm -rf "$BASE_TREE"
+fi
+
+if live_matches_tree "$WORKDIR"; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "dry-run: live already matches $BRANCH@$NEW_SHA; would record baseline without restart"
+    exit 0
+  fi
+  echo "$NEW_SHA" > "$STATE_DIR/deployed.sha"
+  echo "$BRANCH" > "$STATE_DIR/deployed.branch"
+  log "baseline: live already matches $BRANCH@$NEW_SHA; recorded without restart"
+  exit 0
+fi
+
+log "deploy: $OLD_SHA -> $NEW_SHA ($BRANCH) dry_run=$DRY_RUN"
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  log "dry-run: would rsync app tree, build api+web, prisma db push, restart callcenter-api"
+  exit 0
+fi
+
+# Keep a rollback copy of the runtime source + built artifacts.
+ROLLBACK="$STATE_DIR/rollback-$(date +%Y%m%d%H%M%S)"
+mkdir -p "$ROLLBACK"
+rsync -a --exclude backup "$RUNTIME_DIR/" "$ROLLBACK/runtime/"
+
+rsync -a --delete \
+  --exclude node_modules \
+  --exclude api/node_modules \
+  --exclude web/node_modules \
+  --exclude api/dist \
+  --exclude web/dist \
+  --exclude backup \
+  --exclude .DS_Store \
+  "$WORKDIR/" "$RUNTIME_DIR/"
+chmod 755 "$RUNTIME_DIR"
+
+# Stop the API before npm ci. npm ci rewrites node_modules in place; a live
+# Node process then loses packages such as iconv-lite/encodings and login POSTs fail.
+# Restart=always does not bring the unit back after an explicit systemctl stop.
+sudo systemctl stop callcenter-api
+API_HELD=1
+if systemctl is-active --quiet callcenter-api; then
+  log "refuse: callcenter-api is still serving; not running npm ci in $RUNTIME_DIR/api"
+  exit 1
+fi
+if ! (
+  cd "$RUNTIME_DIR/api"
+  npm ci --no-audit --no-fund --loglevel=error
+  npm run build >/dev/null
+); then
+  log "api build failed; restoring rollback $ROLLBACK"
+  rsync -a --delete --exclude backup "$ROLLBACK/runtime/" "$RUNTIME_DIR/"
+  chmod 755 "$RUNTIME_DIR"
+  sudo systemctl start callcenter-api
+  API_HELD=0
+  exit 1
+fi
+if ! (
+  cd "$RUNTIME_DIR/web"
+  npm ci --no-audit --no-fund --loglevel=error
+  npm run build >/dev/null
+); then
+  log "web build failed; restoring rollback $ROLLBACK"
+  rsync -a --delete --exclude backup "$ROLLBACK/runtime/" "$RUNTIME_DIR/"
+  chmod 755 "$RUNTIME_DIR"
+  sudo systemctl start callcenter-api
+  API_HELD=0
+  exit 1
+fi
+
+sudo bash -c "set -a; . /etc/callcenter/api.env; set +a; cd /opt/callcenter/api && npx prisma db push --skip-generate --accept-data-loss >/dev/null"
+sudo bash -c "mkdir -p /var/lib/asterisk/sounds/booking && cp -r /opt/callcenter/asterisk/sounds/booking/. /var/lib/asterisk/sounds/booking/ && chown -R asterisk:asterisk /var/lib/asterisk/sounds/booking"
+sudo systemctl start callcenter-api
+ok=0
+for i in $(seq 1 20); do
+  sleep 2
+  if curl -sk --max-time 10 "$HEALTH_URL" | tee "$STATE_DIR/last-health.json" | grep -q '"ok":true'; then
+    ok=1
+    break
+  fi
+done
+if [ "$ok" -ne 1 ]; then
+  log "health failed after deploy; restoring rollback $ROLLBACK"
+  sudo systemctl stop callcenter-api
+  rsync -a --delete --exclude backup "$ROLLBACK/runtime/" "$RUNTIME_DIR/"
+  chmod 755 "$RUNTIME_DIR"
+  sudo systemctl start callcenter-api
+  API_HELD=0
+  exit 1
+fi
+
+echo "$NEW_SHA" > "$STATE_DIR/deployed.sha"
+echo "$BRANCH" > "$STATE_DIR/deployed.branch"
+# Keep only the latest rollback.
+find "$STATE_DIR" -maxdepth 1 -type d -name 'rollback-*' ! -path "$ROLLBACK" -exec rm -rf {} +
+# Next timer run uses the script from the tree we just deployed.
+if [[ -f "$RUNTIME_DIR/deploy/voip-git-deploy" ]]; then
+  sudo cp "$RUNTIME_DIR/deploy/voip-git-deploy" /usr/local/sbin/voip-git-deploy
+  sudo chmod 755 /usr/local/sbin/voip-git-deploy
+fi
+DEPLOY_OK=1
+API_HELD=0
+log "deployed $BRANCH@$NEW_SHA health=$(cat "$STATE_DIR/last-health.json")"
