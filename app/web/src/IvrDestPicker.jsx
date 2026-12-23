@@ -31,28 +31,42 @@ export default function IvrDestPicker({
   bookingOff,
 }) {
   const v = value || 'hang';
+  const exts = extDests || [];
+  // «اتصال به داخلی» stays open even before a داخلی is picked (or when none exists yet),
+  // instead of silently turning the key into «قطع تماس».
+  const [extOpen, setExtOpen] = React.useState(false);
   const isBook = v === 'book' || String(v).startsWith('book:');
-  const isExt = String(v).startsWith('e:');
+  const isExt = String(v).startsWith('e:') || extOpen;
+  const known = (generalDests || []).some((d) => d.id === v);
+  // A destination that no longer exists (deleted queue / ring group …) must not show up as the first option.
+  const stale = !isBook && !isExt && !known;
   const step1 = isBook ? BOOK_KIND : isExt ? EXT_KIND : v;
+  const extKnown = exts.some((d) => d.id === v);
 
   const setKind = (e) => {
     const next = e.target.value;
+    if (next === EXT_KIND) {
+      setExtOpen(true);
+      if (!String(v).startsWith('e:') && exts.length === 1) onChange?.(exts[0].id);
+      return;
+    }
+    setExtOpen(false);
     if (next === BOOK_KIND) {
       const first = (bookDests || [])[0];
       onChange?.(first ? 'book:' + first.id : 'book');
       return;
     }
-    if (next === EXT_KIND) {
-      const first = (extDests || [])[0];
-      onChange?.(first ? first.id : 'hang');
-      return;
-    }
     onChange?.(next);
+  };
+  const setExt = (e) => {
+    const next = e.target.value;
+    if (next) onChange?.(next);
   };
 
   return (
     <div className="cc-ivr-picker" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }} dir="rtl">
       <select value={step1} onChange={setKind} style={selStyle} aria-label="نوع مقصد" className="cc-ivr-picker-sel">
+        {stale ? <option value={v} disabled>— مقصد قبلی حذف شده؛ یک مقصد انتخاب کنید —</option> : null}
         {(generalDests || []).map((d) => (
           <option key={d.id || 'x'} value={d.id}>{d.label}</option>
         ))}
@@ -88,19 +102,20 @@ export default function IvrDestPicker({
           <div className="cc-ivr-ext-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
               <span className="cc-ivr-ext-lab" style={{ fontSize: 11, fontWeight: 700, color: '#3A4A63' }}>داخلی</span>
-              {(extDests || []).length === 0 ? (
+              {exts.length === 0 ? (
                 <div className="cc-ivr-ext-empty" style={{ fontSize: 12, color: '#5B6B82', lineHeight: 1.65, background: '#fff', border: '1px dashed #C9D3E3', borderRadius: 10, padding: '10px 12px' }}>
                   هنوز داخلی تعریف نشده. در «داخلی‌ها» بسازید.
                 </div>
               ) : (
                 <select
-                  value={v}
-                  onChange={(e) => onChange?.(e.target.value)}
+                  value={extKnown ? v : ''}
+                  onChange={setExt}
                   style={{ ...selStyle, background: '#fff' }}
                   aria-label="انتخاب داخلی"
                   className="cc-ivr-picker-sel"
                 >
-                  {(extDests || []).map((d) => (
+                  {!extKnown ? <option value="" disabled>— یک داخلی انتخاب کنید —</option> : null}
+                  {exts.map((d) => (
                     <option key={d.id} value={d.id}>{d.label || d.name || d.id}</option>
                   ))}
                 </select>

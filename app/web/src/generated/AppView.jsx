@@ -9686,13 +9686,6 @@ export default function AppView({ vm }) {
                             {(o?.destEl) ? (<>
                               {o?.destEl}
                             </>) : null}
-                            <sc-else>
-                              <select value={o?.dest} onChange={o?.setDest} style={{border: "1px solid #E3E8EF", borderRadius: "10px", padding: "9px 12px", background: "#F7F9FC", fontSize: "13px", color: "#16213A", outline: "none", fontFamily: "inherit", width: "100%", minWidth: "0"}}>
-                                {(vm.vi?.dests || []).map((d, __i16) => <React.Fragment key={__i16}>
-                                  <option value={d?.id}>{d?.label}</option>
-                                </React.Fragment>)}
-                              </select>
-                            </sc-else>
                           </div>
                           <button className="cc-ivr-del" onClick={o?.del} title="حذف" style={{border: "none", background: "none", color: "#B42318", fontSize: "15px", cursor: "pointer", padding: "8px"}}>{"✕"}</button>
                         </div>
