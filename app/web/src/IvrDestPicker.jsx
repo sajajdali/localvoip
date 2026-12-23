@@ -28,6 +28,7 @@ export default function IvrDestPicker({
   generalDests,
   bookDests,
   extDests,
+  bookingOff,
 }) {
   const v = value || 'hang';
   const isBook = v === 'book' || String(v).startsWith('book:');
@@ -56,7 +57,7 @@ export default function IvrDestPicker({
           <option key={d.id || 'x'} value={d.id}>{d.label}</option>
         ))}
         <option value={EXT_KIND}>اتصال به داخلی</option>
-        <option value={BOOK_KIND}>اتصال به نوبت‌دهی</option>
+        <option value={BOOK_KIND} disabled={!!bookingOff && !isBook}>{bookingOff ? 'اتصال به نوبت‌دهی (خاموش است)' : 'اتصال به نوبت‌دهی'}</option>
       </select>
 
       {isExt ? (
@@ -106,6 +107,14 @@ export default function IvrDestPicker({
               )}
             </label>
           </div>
+        </div>
+      ) : null}
+
+      {bookingOff ? (
+        <div className="cc-ivr-book-off" style={{ fontSize: 11.5, lineHeight: 1.7, color: '#b42318', background: '#FDECEB', border: '1px solid #F4C7C3', borderRadius: 10, padding: '8px 12px' }}>
+          {isBook
+            ? 'نوبت‌دهی تلفنی خاموش است؛ این کلید الان کار نمی‌کند. نوبت‌دهی را در «نوبت‌دهی تلفنی» روشن کنید یا مقصد دیگری انتخاب کنید.'
+            : 'نوبت‌دهی تلفنی خاموش است؛ برای وصل کردن کلید به نوبت‌دهی، اول آن را در «نوبت‌دهی تلفنی» روشن کنید.'}
         </div>
       ) : null}
 

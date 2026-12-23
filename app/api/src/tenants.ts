@@ -8,6 +8,7 @@ import { PrismaService } from './prisma.service';
 import {
   DEFAULT_TENANT_FEATURES, DID_POOL_MAX, DID_POOL_MIN, DID_POOL_PREFIX, FEATURE_SECTIONS, PLAN_PERIODS, TENANT_FEATURE_LABELS,
   cleanFeatures, cleanPlanPeriod, didFromSuffix, extendExpiry, isPoolDid, normalizePoolDid, planLabel, tenantAccess, type TenantFeatures,
+  isTenantOwnedDest,
 } from './tenant-scope';
 import {
   DEFAULT_STORAGE_MB, DEFAULT_STORAGE_PACKAGES, STORAGE_PACKAGES_KEY,
@@ -673,11 +674,23 @@ export class TenantsController {
     return { packages: await this.tenants.storagePackages({ activeOnly: true }) };
   }
 
+  /** A tenant's inbound destination must be one of its own queues / IVRs / … (never the platform's). */
+  private async checkTenantDest(tenantId: string, raw: any): Promise<string> {
+    const dest = String(raw || '').trim().slice(0, 80);
+    const rows = await this.db.tenantConfig.findMany({ where: { tenantId } });
+    const cfg = Object.fromEntries(rows.map(r => [r.key, r.data]));
+    if (!isTenantOwnedDest(dest, cfg)) throw new BadRequestException('مقصد ورودی باید یکی از صف‌ها، منوها یا داخلی‌های خود همین مرکز باشد');
+    if (dest === 'book' || dest.startsWith('book:')) {
+      if (!(cfg.booking as any)?.enabled) throw new BadRequestException('نوبت‌دهی تلفنی این مرکز خاموش است؛ اول آن را در «نوبت‌دهی تلفنی» روشن کنید');
+    }
+    return dest;
+  }
+
   /** Tenant admin updates own inbound default destination. */
   @Put('me/inbound')
   async myInbound(@Body() b: { defaultDest?: string }, @CurrentUser() me: Me) {
     if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
-    const dest = String(b.defaultDest || '').trim().slice(0, 80);
+    const dest = await this.checkTenantDest(me.tenantId, b.defaultDest);
     await this.db.tenant.update({ where: { id: me.tenantId }, data: { defaultDest: dest } });
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'tenant.inbound', target: me.tenantId, detail: { defaultDest: dest } as any } });
     await this.tenants.reapply().catch(() => null);
@@ -728,7 +741,9 @@ export class TenantsController {
     if (await this.db.tenant.findUnique({ where: { slug } })) {
       slug = slug.slice(0, 32) + '-' + Date.now().toString(36).slice(-6);
     }
-    const defaultDest = String(b.defaultDest || '').trim().slice(0, 80);
+    // A new tenant owns nothing yet, so its entry is always its own «منوی اصلی» (→ «صف اصلی»), seeded below.
+    // A platform queue/IVR (e.g. q:q400) here sent the new tenant's callers into another organisation's queue.
+    const defaultDest = '';
     const features = cleanFeatures(b.features);
     const planPeriod = cleanPlanPeriod(b.planPeriod || b.period || '1m');
     const priceToman = Math.max(0, Math.floor(Number(b.priceToman ?? b.price ?? 0) || 0));
@@ -793,7 +808,7 @@ export class TenantsController {
     });
     await this.tenants.reapply().catch(() => null);
     const didLabel = dids.map(faDid).join('، ');
-    const destNote = defaults && !defaultDest ? ' · مقصد ورودی: منوی خوشامدگویی' : '';
+    const destNote = defaults ? ' · ورودی: منوی اصلی ← صف اصلی' : '';
     return {
       id: t.id, slug: t.slug, features, dids, planPeriod, planLabel: planLabel(planPeriod), priceToman, expiresAt,
       login: { url: 'https://voip.s8n.ir', username, password },
@@ -821,7 +836,7 @@ export class TenantsController {
       if (!name) throw new BadRequestException('نام مستأجر را وارد کنید');
       data.name = name;
     }
-    if (b.defaultDest !== undefined) data.defaultDest = String(b.defaultDest || '').trim().slice(0, 80);
+    if (b.defaultDest !== undefined) data.defaultDest = await this.checkTenantDest(id, b.defaultDest);
     if (b.note !== undefined) data.note = String(b.note || '').trim().slice(0, 200) || null;
     if (b.active !== undefined) data.active = !!b.active;
     if (b.locked !== undefined) data.locked = !!b.locked;

@@ -10,6 +10,7 @@ import { PrismaService } from './prisma.service';
 import {
   TENANT_CONFIG_KEYS, cleanFeatures, featureAllows,
   extSipId, isPoolDid, normalizeInboundDid, prefixDestIfOwned, prefixEntityId, prefixTenantCollection,
+  bookingRefs,
 } from './tenant-scope';
 import { syncDidOutbound } from './tenant-outbound';
 
@@ -161,11 +162,18 @@ export class ConfigStore {
       }
 
       const dest = String(t.defaultDest || '').trim();
-      if (!dest) continue;
+      // The tenant's own «مسیر ورودی» for a number wins over the tenant default (it is what they edit in the panel).
+      const ownRoutes = featureAllows(features, 'routes') && Array.isArray(raw.routes)
+        ? raw.routes.filter((r: any) => r && r.on !== false && r.dest && !String(r.cid || '').trim())
+          .sort((a: any, b: any) => (+a.prio || 0) - (+b.prio || 0))
+        : [];
       for (const d of t.dids) {
         const did = normalizeInboundDid(d.did);
         if (!did) continue;
-        didRoutes.push({ did, tenantId: t.id, dest: prefixDestIfOwned(t.id, dest, raw), name: t.name, ...(tenantStart ? { prefStart: tenantStart } : {}) });
+        const route = ownRoutes.find((r: any) => normalizeInboundDid(r.did) === did) || ownRoutes.find((r: any) => !String(r.did || '').trim());
+        const to = route ? String(route.dest) : dest;
+        if (!to) continue;
+        didRoutes.push({ did, tenantId: t.id, dest: prefixDestIfOwned(t.id, to, raw), name: t.name, ...(tenantStart ? { prefStart: tenantStart } : {}) });
       }
 
       // If any tenant routes to booking, keep dialplan cc-book context reachable
@@ -277,6 +285,20 @@ export class ConfigStore {
     await this.save('routes', routes, me, reapplyNested);
   }
 
+  /**
+   * A new key / route / fallback that sends callers to phone booking is refused while booking is off for that
+   * tenant (or the platform) — otherwise the caller just hits a dead end. Destinations saved earlier stay as they are.
+   */
+  private async assertBookingOnForNewRefs(key: string, old: any, next: any, tenantId: string | null) {
+    if (!['ivrs', 'routes', 'vqs', 'tconds', 'rgroups'].includes(key)) return;
+    const before = new Set(bookingRefs(old));
+    if (!bookingRefs(next).some(r => !before.has(r))) return;
+    const row = tenantId
+      ? await this.db.tenantConfig.findUnique({ where: { tenantId_key: { tenantId, key: 'booking' } } })
+      : await this.db.configEntry.findUnique({ where: { key: 'booking' } });
+    if (!(row?.data as any)?.enabled) throw new BadRequestException('نوبت‌دهی تلفنی خاموش است؛ اول آن را در «نوبت‌دهی تلفنی» روشن کنید، بعد کلید یا مسیر را به نوبت‌دهی وصل کنید');
+  }
+
   async save(key: string, data: any, me: Me | null, reapply = true) {
     if (!KEYS.includes(key)) throw new BadRequestException('کلید نامعتبر');
 
@@ -293,6 +315,7 @@ export class ConfigStore {
       const cfg = await this.tenantAll(me.tenantId);
       const old = cfg[key];
       let merged = this.merge(key, data, old);
+      await this.assertBookingOnForNewRefs(key, old, merged, me.tenantId);
       if (key === 'exts') {
         // Same dial number across tenants is OK — PJSIP identity is tenant-prefixed (sip).
         const seen = new Set<string>();
@@ -324,6 +347,7 @@ export class ConfigStore {
     const cfg = await this.all();
     const old = (cfg as any)[key];
     const merged = this.merge(key, data, old);
+    await this.assertBookingOnForNewRefs(key, old, merged, null);
     if (key === 'exts') {
       const seen = new Set<string>();
       for (const e of merged) { if (!e.n || seen.has(e.n)) throw new BadRequestException('شماره داخلی تکراری یا خالی است: ' + e.n); seen.add(e.n); }

@@ -110,6 +110,37 @@ export function prefixDest(tenantId: string, dest: string) {
 
 const DEST_COLLECTION: Record<string, string> = { q: 'vqs', ivr: 'ivrs', rg: 'rgroups', tc: 'tconds', ann: 'snds' };
 
+/** Destinations that belong to no tenant (hang up, voicemail, booking, …). */
+const GENERIC_DESTS = ['busy', 'vm', 'hang', 'book', 'booktrack', 'ai'];
+
+/**
+ * True when a tenant's inbound destination stays inside that tenant: one of its own queues / IVRs / … or a generic action.
+ * The platform's own queues (e.g. q:q400) are refused — tenant calls must never land in another organisation's queue.
+ */
+export function isTenantOwnedDest(dest: string, tenantRaw: Record<string, any> | null | undefined): boolean {
+  const d = String(dest || '').trim();
+  if (!d) return true;
+  const [kind, id] = d.split(':');
+  if (GENERIC_DESTS.includes(kind)) return true;
+  if (!id) return false;
+  if (kind === 'e') return Array.isArray(tenantRaw?.exts) && tenantRaw!.exts.some((x: any) => String(x?.n) === String(id) || digits(x?.n) === digits(id));
+  const key = DEST_COLLECTION[kind];
+  const rows = key ? tenantRaw?.[key] : null;
+  return Array.isArray(rows) && rows.some((x: any) => String(x?.id) === id);
+}
+
+/** Every destination string inside a saved collection that points at phone booking ('book' / 'book:<id>'). */
+export function bookingRefs(data: any, path = ''): string[] {
+  const out: string[] = [];
+  const walk = (v: any, p: string) => {
+    if (typeof v === 'string') { if (v === 'book' || v.startsWith('book:')) out.push(p + '=' + v); return; }
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, p + '/' + (x && typeof x === 'object' && (x.id ?? x.k) != null ? String(x.id ?? x.k) : String(i)))); return; }
+    if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], p + '.' + k);
+  };
+  walk(data, path);
+  return out;
+}
+
 /**
  * Prefix a destination only when the tenant owns that entity.
  * Admin defaultDest often points at a platform queue (q:q400) — leave those unprefixed.

@@ -1011,51 +1011,79 @@ export default function BookingDoctorGraph({ value, onChange, onTest, onApplyDef
     return id;
   };
 
+  // main path first (what to define, then what the phone menu uses); advanced tools last
   const tabs = [
-    { id: 'ready', label: `آماده برای تلفن (${fa(readyN)})` },
-    { id: 'dests', label: `مقاصد نوبت‌دهی (${fa(doctors.length)})` },
-    { id: 'sections', label: `بخش‌ها (${fa(sections.length)})` },
-    { id: 'offices', label: `مطب‌ها (${fa(offices.length)})` },
-    { id: 'physicians', label: `پزشک‌ها (${fa(physicians.length)})` },
-    { id: 'graph', label: 'درخت کمکی (اختیاری)' },
-    { id: 'ivrs', label: `IVR تودرتو (${fa(ivrs.length)})` },
+    { id: 'sections', label: 'بخش‌ها', n: sections.length, step: 1 },
+    { id: 'offices', label: 'مطب‌ها', n: offices.length, step: 2 },
+    { id: 'physicians', label: 'پزشک‌ها', n: physicians.length, step: 3 },
+    { id: 'dests', label: 'مقصدهای نوبت', n: doctors.length, step: 4 },
+    { id: 'ready', label: 'ساخت سریع مقصد', n: readyN, hint: 'ترکیب‌های کامل آماده' },
+    { id: 'graph', label: 'درخت (پیشرفته)', adv: true },
+    { id: 'ivrs', label: 'منوی تودرتو (پیشرفته)', n: ivrs.length, adv: true },
+  ];
+  const docOk = (d) => !!(sections.some((x) => x.id === d.sectionId) && offices.some((x) => x.id === d.officeId) && physicians.some((x) => x.id === d.doctorId));
+  const steps = [
+    { n: 1, title: 'بخش، مطب و پزشک', text: 'هر کدام با کدی که در نرم‌افزار نوبت‌دهی دارد', done: !!(sections.length && offices.length && physicians.length), info: `${fa(sections.length)} بخش · ${fa(offices.length)} مطب · ${fa(physicians.length)} پزشک`, go: 'sections' },
+    { n: 2, title: 'مقصد نوبت', text: 'یک پزشک در یک بخش و یک مطب = یک مقصد', done: doctors.some(docOk), info: doctors.length ? `${fa(doctors.filter(docOk).length)} مقصد آماده` : 'هنوز ساخته نشده', go: 'dests' },
+    { n: 3, title: 'وصل به منوی تلفنی', text: 'تنظیمات ← منوی تلفنی (IVR) ← کلید ← «اتصال به نوبت‌دهی»', done: null, info: 'در صفحه منوی تلفنی', go: null },
   ];
 
   return (
     <div id="bkg-booking-graph" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} dir="rtl">
       <Card
-        title="مقاصد نوبت‌دهی و ترکیب‌های آماده"
-        sub="بخش، مطب و پزشک را با کد API تعریف کنید؛ از تب «آماده برای تلفن» ترکیب کامل را یک‌کلیک به مقاصد اضافه کنید. در IVR کلید را روی «اتصال به نوبت‌دهی: …» بگذارید."
+        title="پزشک‌ها و مقصدهای نوبت‌دهی"
+        sub="مشخص کنید تماس‌گیرنده با زدن یک کلید، برای کدام پزشک، در کدام بخش و کدام مطب نوبت بگیرد."
         right={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => selectTab('ready')} style={btnTeal}>ترکیب‌های آماده</button>
-            <button type="button" onClick={addSection} style={btnGhost}>＋ بخش</button>
-            <button type="button" onClick={addOffice} style={btnGhost}>＋ مطب</button>
-            <button type="button" onClick={addPhysician} style={btnGhost}>＋ پزشک</button>
-            <button type="button" onClick={addDoctor} style={btnGhost}>＋ مقصد نوبت</button>
+            <button type="button" onClick={addDoctor} style={{ ...btnTeal, background: C.navy, color: '#fff', border: 'none' }}>＋ مقصد نوبت جدید</button>
+            <button type="button" onClick={() => selectTab('ready')} style={btnTeal}>ساخت سریع از ترکیب‌های آماده</button>
           </div>
         )}
       >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderBottom: `1px solid ${C.line}`, paddingBottom: 10 }}>
-          {tabs.map((t) => (
+        {/* the whole flow in three steps, each with its live state */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+          {steps.map((st) => (
             <button
-              key={t.id}
+              key={st.n}
               type="button"
-              onClick={() => selectTab(t.id)}
+              onClick={st.go ? () => selectTab(st.go) : undefined}
               style={{
-                border: 'none',
-                background: tab === t.id ? C.navy : C.soft,
-                color: tab === t.id ? '#9FE3DD' : C.mute,
-                padding: '8px 14px',
-                borderRadius: 999,
-                fontSize: 12,
-                fontWeight: 800,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
+                display: 'flex', gap: 10, alignItems: 'flex-start', textAlign: 'right', fontFamily: 'inherit',
+                border: `1px solid ${st.done ? '#B7DED9' : C.line}`, background: st.done ? C.tealSoft : '#fff',
+                borderRadius: 14, padding: '12px 14px', cursor: st.go ? 'pointer' : 'default',
               }}
             >
-              {t.label}
+              <span style={{ flex: 'none', width: 28, height: 28, borderRadius: 999, display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 13, background: st.done ? C.tealDeep : C.navy, color: '#fff' }}>{st.done ? '✓' : fa(st.n)}</span>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: C.navy }}>{st.title}</span>
+                <span style={{ fontSize: 11.5, color: C.mute, lineHeight: 1.6 }}>{st.text}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: st.done ? C.tealDeep : C.mute }}>{st.info}</span>
+              </span>
             </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', borderBottom: `1px solid ${C.line}`, paddingBottom: 10 }}>
+          {tabs.map((t, i) => (
+            <React.Fragment key={t.id}>
+              {t.adv && !tabs[i - 1]?.adv ? <span style={{ width: 1, height: 22, background: C.line, margin: '0 6px' }} /> : null}
+              <button
+                type="button"
+                onClick={() => selectTab(t.id)}
+                title={t.hint || ''}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6,
+                  border: tab === t.id ? 'none' : `1px solid ${C.line}`,
+                  background: tab === t.id ? C.navy : t.adv ? 'transparent' : '#fff',
+                  color: tab === t.id ? '#fff' : t.adv ? C.mute : C.navy,
+                  padding: '7px 13px', borderRadius: 999, fontSize: 12, fontWeight: t.adv ? 600 : 800, cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                {t.step ? <span style={{ fontSize: 10.5, opacity: 0.7 }}>{fa(t.step)}.</span> : null}
+                {t.label}
+                {t.n != null ? <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: tab === t.id ? 'rgba(255,255,255,.18)' : C.soft, color: tab === t.id ? '#fff' : C.mute }}>{fa(t.n)}</span> : null}
+              </button>
+            </React.Fragment>
           ))}
         </div>
 
@@ -1114,92 +1142,100 @@ export default function BookingDoctorGraph({ value, onChange, onTest, onApplyDef
           </div>
         ) : null}
 
-        {tab === 'sections' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: 12, color: C.mute, lineHeight: 1.7 }}>
-                {!sections.length ? 'مثال: برچسب «جراحی»، کد API بخش = ۱ — سپس پزشک را به این بخش وصل کنید' : `${fa(sections.length)} بخش در کاتالوگ`}
-              </div>
-              <button type="button" onClick={() => openImport('sections')} style={btnTeal}>درج تمام بخش‌ها</button>
-            </div>
-            {sections.map((s) => {
-              const tr = tests['section:' + s.id];
-              return (
-                <div key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 8, border: `1px solid ${C.line}`, borderRadius: 14, padding: 12, background: sel?.id === s.id ? C.soft : '#fff' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto auto', gap: 10, alignItems: 'end' }}>
-                    <label style={labelSt}>برچسب بخش
-                      <input style={field} value={s.label} onChange={(e) => updSec(s.id, { label: e.target.value })} placeholder="جراحی" />
-                    </label>
-                    <label style={labelSt}>کد بخش برای API (kind)
-                      <input style={{ ...field, direction: 'ltr', textAlign: 'left' }} value={s.apiId} onChange={(e) => updSec(s.id, { apiId: e.target.value })} placeholder="1" />
-                    </label>
-                    <TestBtn busy={tr?.busy} onClick={() => runTest('section', s.id)} />
-                    <button type="button" onClick={() => delSec(s.id)} style={btnDanger}>حذف</button>
-                  </div>
-                  <TestBadge result={tr} />
+        {(() => {
+          // «بخش‌ها / مطب‌ها / پزشک‌ها»: one clear layout — what it is, where the code comes from, then a simple table
+          const CAT = {
+            sections: {
+              rows: sections, one: 'بخش', test: 'section', add: addSection, upd: updSec, del: delSec, ref: 'sectionId',
+              what: 'نوع خدمتی که بیمار برایش نوبت می‌گیرد؛ مثل «ویزیت»، «جراحی» یا «لیزر».',
+              ph: 'مثلاً: ویزیت', tech: 'kind',
+            },
+            offices: {
+              rows: offices, one: 'مطب', test: 'office', add: addOffice, upd: updOff, del: delOff, ref: 'officeId',
+              what: 'جایی که بیمار مراجعه می‌کند؛ مثل «مطب اصلی» یا «شعبه ونک».',
+              ph: 'مثلاً: مطب اصلی', tech: 'place_id',
+            },
+            physicians: {
+              rows: physicians, one: 'پزشک', test: null, add: addPhysician, upd: updPhy, del: delPhy, ref: 'doctorId',
+              what: 'پزشکی که نوبت برایش ثبت می‌شود.',
+              ph: 'مثلاً: دکتر محمدلی', tech: 'doctor_id',
+            },
+          }[tab];
+          if (!CAT) return null;
+          const codeCount = {};
+          CAT.rows.forEach((r) => { const c = String(r.apiId || '').trim(); if (c) codeCount[c] = (codeCount[c] || 0) + 1; });
+          const head = { fontSize: 11, fontWeight: 800, color: C.mute, padding: '0 4px' };
+          const cols = '1.6fr 1fr 1fr auto';
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', background: C.blueSoft, border: '1px solid #C9D8EF', borderRadius: 14, padding: '12px 14px' }}>
+                <div style={{ fontSize: 12.5, color: C.navy, lineHeight: 1.9, flex: '1 1 320px' }}>
+                  <b>{CAT.one} چیست؟</b> {CAT.what}
+                  <br />
+                  برای هر {CAT.one} دو چیز لازم است: <b>نام</b> (فقط برای نمایش در همین پنل) و <b>کد</b> — شماره همان {CAT.one} در نرم‌افزار نوبت‌دهی کلینیک.
+                  {' '}ساده‌ترین راه: «دریافت از نرم‌افزار نوبت‌دهی» تا نام و کد خودکار پر شوند.
                 </div>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {tab === 'offices' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: 12, color: C.mute, lineHeight: 1.7 }}>
-                {!offices.length ? 'مثال: برچسب «مطب اصلی»، کد API مطب = ۱' : `${fa(offices.length)} مطب در کاتالوگ`}
-              </div>
-              <button type="button" onClick={() => openImport('offices')} style={btnTeal}>درج تمام مطب‌ها</button>
-            </div>
-            {offices.map((o) => {
-              const tr = tests['office:' + o.id];
-              return (
-                <div key={o.id} style={{ display: 'flex', flexDirection: 'column', gap: 8, border: `1px solid ${C.line}`, borderRadius: 14, padding: 12, background: sel?.id === o.id ? C.tealSoft : '#fff' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto auto', gap: 10, alignItems: 'end' }}>
-                    <label style={labelSt}>برچسب مطب
-                      <input style={field} value={o.label} onChange={(e) => updOff(o.id, { label: e.target.value })} placeholder="مطب اصلی" />
-                    </label>
-                    <label style={labelSt}>کد مطب برای API (place_id)
-                      <input style={{ ...field, direction: 'ltr', textAlign: 'left' }} value={o.apiId} onChange={(e) => updOff(o.id, { apiId: e.target.value })} placeholder="1" />
-                    </label>
-                    <TestBtn busy={tr?.busy} onClick={() => runTest('office', o.id)} />
-                    <button type="button" onClick={() => delOff(o.id)} style={btnDanger}>حذف</button>
-                  </div>
-                  <TestBadge result={tr} />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => openImport(tab)} style={{ ...btnTeal, background: C.navy, color: '#fff', border: 'none' }}>⬇ دریافت از نرم‌افزار نوبت‌دهی</button>
+                  <button type="button" onClick={CAT.add} style={btnGhost}>＋ افزودن دستی</button>
                 </div>
-              );
-            })}
-          </div>
-        ) : null}
+              </div>
 
-        {tab === 'physicians' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: 12, color: C.mute, lineHeight: 1.7 }}>
-                {!physicians.length ? 'مثال: برچسب «دکتر زمانی»، کد API پزشک = ۶ — سپس در مقصد نوبت از لیست انتخاب کنید' : `${fa(physicians.length)} پزشک در کاتالوگ`}
-              </div>
-              <button type="button" onClick={() => openImport('physicians')} style={btnTeal}>درج تمام پزشکان</button>
+              {!CAT.rows.length ? (
+                <div style={{ textAlign: 'center', color: C.mute, fontSize: 13, border: `1.5px dashed ${C.line}`, borderRadius: 14, padding: '26px 14px', lineHeight: 2 }}>
+                  هنوز هیچ {CAT.one}ی تعریف نشده است.
+                  <br />
+                  با «دریافت از نرم‌افزار نوبت‌دهی» همه را یک‌جا بیاورید، یا «افزودن دستی» را بزنید.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 10 }}>
+                    <span style={head}>نام {CAT.one}</span>
+                    <span style={head} title={'در API: ' + CAT.tech}>کد در نرم‌افزار نوبت‌دهی</span>
+                    <span style={head}>استفاده در مقصدها</span>
+                    <span style={head} />
+                  </div>
+                  {CAT.rows.map((r) => {
+                    const tr = CAT.test ? tests[CAT.test + ':' + r.id] : null;
+                    const code = String(r.apiId || '').trim();
+                    const dup = code && codeCount[code] > 1;
+                    const used = doctors.filter((d) => d[CAT.ref] === r.id).length;
+                    return (
+                      <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: 6, border: `1px solid ${!code || dup ? '#F4C7C3' : C.line}`, borderRadius: 12, padding: 10, background: sel?.id === r.id ? C.tealSoft : '#fff' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 10, alignItems: 'center' }}>
+                          <input style={field} value={r.label} onChange={(e) => CAT.upd(r.id, { label: e.target.value })} placeholder={CAT.ph} aria-label={'نام ' + CAT.one} />
+                          <input style={{ ...field, direction: 'ltr', textAlign: 'center', fontWeight: 700, borderColor: !code || dup ? '#F4C7C3' : C.line }} value={r.apiId} onChange={(e) => CAT.upd(r.id, { apiId: e.target.value })} placeholder="مثلاً 1" aria-label={'کد ' + CAT.one} />
+                          <span style={{ fontSize: 12, color: used ? C.tealDeep : C.mute, fontWeight: used ? 700 : 400 }}>{used ? `در ${fa(used)} مقصد` : 'هنوز در مقصدی نیست'}</span>
+                          <span style={{ display: 'flex', gap: 6 }}>
+                            {CAT.test ? <TestBtn busy={tr?.busy} onClick={() => runTest(CAT.test, r.id)} /> : null}
+                            <button type="button" onClick={() => CAT.del(r.id)} style={btnDanger} title={used ? `مقصدهایی که از این ${CAT.one} استفاده می‌کنند هم حذف می‌شوند` : ''}>حذف</button>
+                          </span>
+                        </div>
+                        {!code ? <div style={{ fontSize: 11.5, color: '#b42318' }}>کد را وارد کنید؛ بدون کد، نوبت در نرم‌افزار ثبت نمی‌شود.</div> : null}
+                        {dup ? <div style={{ fontSize: 11.5, color: '#b42318' }}>این کد برای {CAT.one} دیگری هم وارد شده است.</div> : null}
+                        {tr ? <TestBadge result={tr} /> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {CAT.rows.length ? (
+                <div style={{ fontSize: 12, color: C.mute, lineHeight: 1.8 }}>
+                  بعد از تعریف بخش، مطب و پزشک، در تب <button type="button" onClick={() => selectTab('dests')} style={{ border: 'none', background: 'none', padding: 0, color: C.tealDeep, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12 }}>«۴. مقصدهای نوبت»</button> آن‌ها را کنار هم بگذارید.
+                </div>
+              ) : null}
             </div>
-            {physicians.map((p) => (
-              <div key={p.id} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto', gap: 10, alignItems: 'end', border: `1px solid ${C.line}`, borderRadius: 14, padding: 12, background: sel?.id === p.id ? C.tealSoft : '#fff' }}>
-                <label style={labelSt}>برچسب پزشک
-                  <input style={field} value={p.label} onChange={(e) => updPhy(p.id, { label: e.target.value })} placeholder="دکتر زمانی" />
-                </label>
-                <label style={labelSt}>کد پزشک برای API (doctor_id)
-                  <input style={{ ...field, direction: 'ltr', textAlign: 'left' }} value={p.apiId} onChange={(e) => updPhy(p.id, { apiId: e.target.value })} placeholder="6" />
-                </label>
-                <button type="button" onClick={() => delPhy(p.id)} style={btnDanger}>حذف</button>
-              </div>
-            ))}
-          </div>
-        ) : null}
+          );
+        })()}
 
         {tab === 'dests' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: 12, color: C.mute, lineHeight: 1.7, background: C.blueSoft, border: '1px solid #C9D8EF', borderRadius: 12, padding: '10px 12px', flex: '1 1 280px' }}>
-                بعد از ذخیره، در <b>تنظیمات → IVR</b> برای کلید موردنظر (مثلاً ۲) مقصد را بگذارید روی
-                {' '}<b>اتصال به نوبت‌دهی: …</b>. تماس مستقیم به AGI نوبت می‌رود با همان سه شناسه.
+              <div style={{ fontSize: 12, color: C.navy, lineHeight: 1.9, background: C.blueSoft, border: '1px solid #C9D8EF', borderRadius: 12, padding: '10px 14px', flex: '1 1 280px' }}>
+                <b>هر مقصد نوبت</b> یعنی: این پزشک، در این بخش، در این مطب.
+                <br />
+                برای استفاده: <b>ذخیره</b> را بزنید، بعد در <b>تنظیمات ← منوی تلفنی (IVR)</b> برای یک کلید (مثلاً ۱) گزینه <b>«اتصال به نوبت‌دهی»</b> و سپس نام همین مقصد را انتخاب کنید.
               </div>
               <label style={{ ...labelSt, minWidth: 180 }}>گروه‌بندی (اختیاری)
                 <select style={field} value={destGroupBy} onChange={(e) => setDestGroupBy(e.target.value)} title="پیش‌فرض: لیست تخت">
@@ -1217,37 +1253,47 @@ export default function BookingDoctorGraph({ value, onChange, onTest, onApplyDef
                 const sec = sections.find((s) => s.id === d.sectionId);
                 const off = offices.find((o) => o.id === d.officeId);
                 const phy = physicians.find((p) => p.id === d.doctorId);
+                const ok = !!(sec && off && phy);
+                const sumText = [phy ? 'دکتر ' + String(phy.label).replace(/^دکتر\s*/, '') : null, sec ? 'بخش ' + sec.label : null, off ? off.label : null].filter(Boolean).join(' · ');
+                const pick = (label, value, onPick, rows, empty) => (
+                  <label style={labelSt}>{label}
+                    <select style={{ ...field, borderColor: value && rows.some((r) => r.id === value) ? C.line : '#F4C7C3' }} value={value || ''} onChange={(e) => onPick(e.target.value)}>
+                      {!rows.length ? <option value="">{empty}</option> : null}
+                      {rows.length && !rows.some((r) => r.id === value) ? <option value="">— انتخاب کنید —</option> : null}
+                      {rows.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                    </select>
+                  </label>
+                );
                 return (
-                  <div key={d.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, border: `1px solid ${C.line}`, borderRadius: 14, padding: 12, background: sel?.id === d.id ? C.tealSoft : '#fff' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr 1fr', gap: 10 }}>
-                      <label style={labelSt}>برچسب مقصد (مثل custom destination)
-                        <input style={field} value={d.name} onChange={(e) => updDoc(d.id, { name: e.target.value })} placeholder="جراحی دکتر زمانی" />
-                      </label>
-                      <label style={labelSt}>بخش
-                        <select style={field} value={d.sectionId} onChange={(e) => updDoc(d.id, { sectionId: e.target.value })}>
-                          {!sections.length ? <option value="">— ابتدا بخش بسازید —</option> : null}
-                          {sections.map((s) => <option key={s.id} value={s.id}>{s.label} (کد {s.apiId})</option>)}
-                        </select>
-                      </label>
-                      <label style={labelSt}>مطب
-                        <select style={field} value={d.officeId} onChange={(e) => updDoc(d.id, { officeId: e.target.value })}>
-                          {!offices.length ? <option value="">— ابتدا مطب بسازید —</option> : null}
-                          {offices.map((o) => <option key={o.id} value={o.id}>{o.label} (کد {o.apiId})</option>)}
-                        </select>
-                      </label>
-                      <label style={labelSt}>پزشک (doctor_id)
-                        <select style={field} value={d.doctorId} onChange={(e) => updDoc(d.id, { doctorId: e.target.value })}>
-                          {!physicians.length ? <option value="">— ابتدا پزشک بسازید —</option> : null}
-                          {physicians.map((p) => <option key={p.id} value={p.id}>{p.label} (کد {p.apiId})</option>)}
-                        </select>
-                      </label>
+                  <div key={d.id} style={{ display: 'flex', flexDirection: 'column', gap: 12, border: `1px solid ${ok ? C.line : '#F4C7C3'}`, borderRadius: 16, padding: 14, background: sel?.id === d.id ? C.tealSoft : '#fff' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                        <div style={{ fontSize: 14, fontWeight: 800, color: C.navy }}>{d.name || 'مقصد بی‌نام'}</div>
+                        <div style={{ fontSize: 12, color: C.mute }}>{sumText || 'پزشک، بخش و مطب را انتخاب کنید'}</div>
+                      </div>
+                      <span style={{ flex: 'none', fontSize: 11.5, fontWeight: 800, padding: '4px 11px', borderRadius: 999, background: ok ? C.tealSoft : '#FDECEB', color: ok ? C.tealDeep : '#b42318' }}>
+                        {ok ? '✓ آماده برای منوی تلفنی' : 'ناقص — پزشک، بخش یا مطب انتخاب نشده'}
+                      </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <TestBtn busy={tr?.busy} onClick={() => runTest('doctor', d.id)} />
-                      <button type="button" onClick={() => delDoc(d.id)} style={btnDanger}>حذف</button>
-                      <span style={{ fontFamily: 'ui-monospace, monospace', direction: 'ltr', fontSize: 11, color: C.mute }}>book:{d.id}</span>
-                      <span style={{ fontSize: 11, color: C.mute }}>→ API: پزشک={fa(phy?.apiId || '—')} · مطب={fa(off?.apiId || '—')} · بخش={fa(sec?.apiId || '—')}</span>
-                      <TestBadge result={tr} />
+                    <label style={labelSt}>نام مقصد (در منوی تلفنی با همین نام دیده می‌شود)
+                      <input style={field} value={d.name} onChange={(e) => updDoc(d.id, { name: e.target.value })} placeholder="مثلاً: ویزیت دکتر محمدلی" />
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
+                      {pick('پزشک', d.doctorId, (v) => updDoc(d.id, { doctorId: v }), physicians, '— اول در «پزشک‌ها» پزشک بسازید —')}
+                      {pick('بخش', d.sectionId, (v) => updDoc(d.id, { sectionId: v }), sections, '— اول در «بخش‌ها» بخش بسازید —')}
+                      {pick('مطب', d.officeId, (v) => updDoc(d.id, { officeId: v }), offices, '— اول در «مطب‌ها» مطب بسازید —')}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', borderTop: `1px dashed ${C.line}`, paddingTop: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <TestBtn busy={tr?.busy} onClick={() => runTest('doctor', d.id)} />
+                        <TestBadge result={tr} />
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 11, color: C.mute }} title={'شناسه داخلی: book:' + d.id}>
+                          کدهای ارسالی به نرم‌افزار نوبت‌دهی: پزشک {fa(phy?.apiId || '—')} · بخش {fa(sec?.apiId || '—')} · مطب {fa(off?.apiId || '—')}
+                        </span>
+                        <button type="button" onClick={() => delDoc(d.id)} style={btnDanger}>حذف</button>
+                      </div>
                     </div>
                   </div>
                 );

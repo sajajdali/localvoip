@@ -18,3 +18,6 @@ api.env
 initial-passwords.json
 # server access notes (local only)
 دسترسی به سرور ها.md
+vpn-center-mac.txt
+*.mobileconfig
+zoiper-test-*.txt

@@ -84,6 +84,16 @@ export function buildDefaultSnds(tenantId: string, durs: Partial<Record<TenantDe
   });
 }
 
+export const TENANT_DEFAULT_QUEUE_ID = 'q1';
+
+/** Every new tenant gets its own «صف اصلی» (members are added once its extensions exist). */
+export function buildDefaultQueue() {
+  return [{
+    id: TENANT_DEFAULT_QUEUE_ID, name: 'صف اصلی', num: '', strat: 'ringall', ring: 20, riu: true,
+    moh: '', maxWait: 120, fail: 'vm', members: [] as string[], sched: [] as any[], schedPaused: [] as any[],
+  }];
+}
+
 export function buildDefaultIvr(welcomeSoundId: string) {
   return [{
     id: TENANT_DEFAULT_IVR_ID,
@@ -94,8 +104,9 @@ export function buildDefaultIvr(welcomeSoundId: string) {
     hours: 'همه ساعات',
     timeout: 8,
     rep: 1,
-    tdest: 'hang',
-    idest: 'hang',
+    // no key / a wrong key → the tenant's own main queue
+    tdest: `q:${TENANT_DEFAULT_QUEUE_ID}`,
+    idest: `q:${TENANT_DEFAULT_QUEUE_ID}`,
     opts: [] as { k: string; label: string; dest: string }[],
   }];
 }
@@ -132,10 +143,11 @@ export async function seedTenantDefaults(
   opts: { force?: boolean; setDefaultDest?: boolean; byUserId?: string | null } = {},
 ): Promise<SeedTenantDefaultsResult> {
   const force = !!opts.force;
-  const existing = await db.tenantConfig.findMany({ where: { tenantId, key: { in: ['snds', 'ivrs', 'survey'] } } });
+  const existing = await db.tenantConfig.findMany({ where: { tenantId, key: { in: ['snds', 'ivrs', 'survey', 'vqs'] } } });
   const byKey = Object.fromEntries(existing.map(r => [r.key, r.data]));
   const hasSnds = Array.isArray(byKey.snds) && (byKey.snds as any[]).length > 0;
   const hasIvrs = Array.isArray(byKey.ivrs) && (byKey.ivrs as any[]).length > 0;
+  const hasVqs = Array.isArray(byKey.vqs) && (byKey.vqs as any[]).length > 0;
   const hasSurvey = byKey.survey && typeof byKey.survey === 'object' && (byKey.survey as any).on;
 
   const welcomeId = defaultSoundId(tenantId, TENANT_DEFAULT_KEYS.welcome);
@@ -164,6 +176,7 @@ export async function seedTenantDefaults(
   };
 
   if (force || !hasSnds) await upsert('snds', snds);
+  if (force || !hasVqs) await upsert('vqs', buildDefaultQueue());
   if (force || !hasIvrs) await upsert('ivrs', ivrs);
   if (force || !hasSurvey) await upsert('survey', survey);
 

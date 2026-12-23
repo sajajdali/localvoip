@@ -101,12 +101,22 @@ export function localListDaysPayload(doctorId: string, kind: string) {
   };
 }
 
-/** Rewrite known external / off-box booking hosts to the on-Neuron stub. */
-export function localizeBookingBaseUrl(url: string): string {
-  const u = String(url || '').trim();
+/** True only on a test box that opted in (BOOKING_LOCAL_STUB=1): real clinic software is then never called. */
+export function bookingStubForced(): boolean {
+  return /^(1|true|yes|on)$/i.test(String(process.env.BOOKING_LOCAL_STUB || '').trim());
+}
+
+/**
+ * The booking API address as the user entered it. A bare clinic domain (https://x.selakteb.com/) gets the
+ * standard /api/v1/voip path. Only with BOOKING_LOCAL_STUB=1 are SelakTeb / Mata / LAN hosts swapped for the
+ * on-box stub — before, that swap was unconditional, so a real clinic's bookings silently landed in the stub.
+ */
+export function localizeBookingBaseUrl(url: string, forceStub = bookingStubForced()): string {
+  const u = String(url || '').trim().replace(/\/+$/, '');
   if (!u) return LOCAL_VOIP_BASE;
   try {
-    const host = new URL(u).hostname;
+    const parsed = new URL(u);
+    const host = parsed.hostname;
     const offBox = (
       host === 'v2.selakteb.com' ||
       host.endsWith('selakteb.com') ||
@@ -115,7 +125,8 @@ export function localizeBookingBaseUrl(url: string): string {
       host === '192.168.88.254' || // Mac appointment — not Neuron
       host === 'nobat1.test'
     );
-    if (offBox) return LOCAL_VOIP_BASE;
+    if (offBox && forceStub) return LOCAL_VOIP_BASE;
+    if (offBox && (parsed.pathname === '' || parsed.pathname === '/')) return parsed.origin + '/api/v1/voip';
   } catch { /* keep */ }
   return u;
 }

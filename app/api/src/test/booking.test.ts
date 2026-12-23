@@ -72,9 +72,14 @@ describe('validation', () => {
     assert.equal(ft!.doctor, '6');
     assert.ok(ft!.days.length >= 1);
     assert.ok(ft!.days[0].length >= 1);
-    assert.equal(localizeBookingBaseUrl('https://v2.selakteb.com/api/v1/voip'), LOCAL_VOIP_BASE);
-    assert.equal(localizeBookingBaseUrl('http://192.168.88.254:8084/api/v1/voip'), LOCAL_VOIP_BASE);
-    assert.equal(localizeBookingBaseUrl('https://app.mata-app.com/api/v1/voip'), LOCAL_VOIP_BASE);
+    // only a box that opted in (BOOKING_LOCAL_STUB=1) swaps clinic hosts for the stub
+    assert.equal(localizeBookingBaseUrl('https://v2.selakteb.com/api/v1/voip', true), LOCAL_VOIP_BASE);
+    assert.equal(localizeBookingBaseUrl('http://192.168.88.254:8084/api/v1/voip', true), LOCAL_VOIP_BASE);
+    assert.equal(localizeBookingBaseUrl('https://app.mata-app.com/api/v1/voip', true), LOCAL_VOIP_BASE);
+    // otherwise the clinic's own address is kept; a bare domain gets the standard path
+    assert.equal(localizeBookingBaseUrl('https://v2.selakteb.com/api/v1/voip', false), 'https://v2.selakteb.com/api/v1/voip');
+    assert.equal(localizeBookingBaseUrl('https://didafarin.selakteb.com/', false), 'https://didafarin.selakteb.com/api/v1/voip');
+    assert.equal(localizeBookingBaseUrl('https://clinic.example.com/api', false), 'https://clinic.example.com/api');
     assert.equal(localizeBookingBaseUrl(LOCAL_VOIP_BASE), LOCAL_VOIP_BASE);
     assert.equal(BOOKING_DEFAULTS.baseUrl, LOCAL_VOIP_BASE);
   });
