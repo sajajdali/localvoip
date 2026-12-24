@@ -748,6 +748,12 @@ describe('bulk catalog import from local booking software', () => {
     assert.deepEqual(secs, [{ apiId: '44', label: 'لیزر' }]);
   });
 
+  it('reads the lists appointment_v4 (behtan24) answers', () => {
+    assert.deepEqual(parseRemoteCatalogItems({ sections: [{ id: 3, name: 'لیزر' }] }, 'sections'), [{ apiId: '3', label: 'لیزر' }]);
+    assert.deepEqual(parseRemoteCatalogItems({ places: [{ id: 2, name: 'مطب ونک' }] }, 'offices'), [{ apiId: '2', label: 'مطب ونک' }]);
+    assert.deepEqual(parseRemoteCatalogItems({ doctors: [{ id: 7, name: 'دکتر کاویانی', role: 'پزشک' }] }, 'physicians'), [{ apiId: '7', label: 'دکتر کاویانی' }]);
+  });
+
   it('merges imports and skips duplicate apiIds', () => {
     const existing = [{ id: 'phy1', label: 'دکتر زمانی', apiId: '6' }];
     const remote = parseRemoteCatalogItems(localCatalogDoctorsPayload(), 'physicians');

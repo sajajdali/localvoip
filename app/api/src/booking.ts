@@ -1530,14 +1530,18 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         })),
       };
     } catch (e) {
+      const what = kind === 'sections' ? 'بخش‌ها' : kind === 'offices' ? 'مطب‌ها' : 'پزشک‌ها';
+      const missing = (e as any)?.status === 404;
       return {
         ok: false,
         kind,
         ms: Date.now() - t0,
         baseUrl: s.baseUrl,
+        error: missing
+          ? `سامانه نوبت‌دهی (${s.baseUrl}) فهرست ${what} را ندارد (${REMOTE_CATALOG_PATH[kind]} — 404). نسخه سامانه نوبت‌دهی باید به‌روز شود.`
+          : `دریافت فهرست ${what} از سامانه نوبت‌دهی ناموفق بود: ${(e as Error).message}`,
         count: 0,
         items: [] as { apiId: string; label: string; exists: boolean }[],
-        error: (e as Error).message,
       };
     }
   }
