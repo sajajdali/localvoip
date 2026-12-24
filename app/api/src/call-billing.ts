@@ -55,6 +55,8 @@ export const faNum = (n: number) => Math.round(n).toLocaleString('fa-IR');
 export function blockReason(kind: string, dest: string, r: { reason?: string | null; wallet?: number | null; message?: string | null }) {
   const what = kind === 'divert' ? 'دایورت به ' + dest : 'تماس خروجی با ' + dest;
   if (r.reason === 'international') return `${what} برقرار نشد: تماس بین‌المللی مجاز نیست`;
+  if (r.reason === 'no_key') return `${what} برقرار نشد: کلید shsms در تنظیمات پیامک وارد نشده است`;
+  if (r.reason === 'bad_key') return `${what} برقرار نشد: کلید shsms نامعتبر است (در تنظیمات پیامک درستش کنید)`;
   if (r.reason === 'negative_balance') {
     const w = typeof r.wallet === 'number' ? ` (${faNum(r.wallet)} تومان)` : '';
     return `${what} برقرار نشد: شارژ پنل shsms منفی است${w}`;
@@ -130,8 +132,14 @@ export class CallBillingService implements OnModuleInit {
       await this.save({ ...base, status: 'blocked', reason: blockReason(kind, dest, { reason: 'international' }) });
       return 'block';
     }
+    // emergency numbers always connect
+    if (type === 'emergency') return 'ok';
     const key = await this.keyFor(tenantId);
-    if (!key) return 'ok';
+    // no SHSMS key = no account to charge: outside calls do not connect until the tenant enters one
+    if (!key) {
+      await this.save({ ...base, status: 'blocked', reason: blockReason(kind, dest, { reason: 'no_key' }) });
+      return 'block';
+    }
 
     const ck = tenantId + '|' + type;
     const hit = this.authCache.get(ck);
@@ -142,6 +150,11 @@ export class CallBillingService implements OnModuleInit {
         this.authCache.set(ck, { at: Date.now(), v: a });
         this.remember(tenantId, a as any);
       } catch (e) {
+        if (/ http 40[13]\b/.test((e as Error).message)) {
+          // SHSMS refused the key itself: there is no account to charge
+          await this.save({ ...base, status: 'blocked', reason: blockReason(kind, dest, { reason: 'bad_key' }) });
+          return 'block';
+        }
         // billing down: let the call through and charge it later
         this.log.warn(`authorize ${tenantId} → ${dest}: ${(e as Error).message}; allowing`);
         await this.save({ ...base, status: 'open', error: 'authorize: ' + (e as Error).message });

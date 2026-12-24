@@ -101,7 +101,8 @@ describe('SHSMS call billing — service', () => {
       calls.push({ path, body, url: String(url), key: init.headers['X-API-Key'] });
       const r = answer(path, body);
       if (r instanceof Error) throw r;
-      return { ok: true, status: 200, json: async () => r } as any;
+      const st = r?.__status || 200;
+      return { ok: st < 400, status: st, json: async () => r } as any;
     }) as any;
     const db = fakeDb(key);
     db.call.__db = db;
@@ -170,11 +171,20 @@ describe('SHSMS call billing — service', () => {
     assert.equal(db.rows.get('L1').status, 'open');
   });
 
-  it('a tenant without an SHSMS key is not billed', async () => {
+  it('a tenant without an SHSMS key cannot call or divert outside', async () => {
     const { svc, db, calls } = setup(() => ({ ok: true }), null);
-    assert.equal(await svc.authorize(leg()), 'ok');
+    assert.equal(await svc.authorize(leg({ kind: 'divert', dst: '09122978167' })), 'block');
     assert.equal(calls.length, 0);
-    assert.equal(db.rows.size, 0);
+    assert.equal(db.rows.get('L1').status, 'blocked');
+    assert.match(db.rows.get('L1').reason, /دایورت به 09122978167 برقرار نشد: کلید shsms/);
+    // emergency still connects
+    assert.equal(await svc.authorize(leg({ leg: 'E', dst: '115' })), 'ok');
+  });
+
+  it('a key SHSMS rejects blocks the call', async () => {
+    const { svc, db } = setup(() => ({ __status: 401, message: 'Invalid API key.' }));
+    assert.equal(await svc.authorize(leg()), 'block');
+    assert.match(db.rows.get('L1').reason, /کلید shsms نامعتبر/);
   });
 
   it('the banner reads the wallet with the tenant key', async () => {
