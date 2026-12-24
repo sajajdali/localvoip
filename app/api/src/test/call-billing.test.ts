@@ -81,9 +81,11 @@ function fakeDb(key: string | null) {
         return r;
       },
       updateMany: async () => ({ count: 0 }),
-      findMany: async () => [...rows.values()].filter(r => r.status === 'ended'),
+      findMany: async ({ where }: any) => [...rows.values()].filter(r => r.status === where.status && (!where.createdAt || r.createdAt < where.createdAt.lt)),
     },
     tenant: { findUnique: async () => ({ name: 'بهتن ۲۴' }) },
+    calls: new Map<string, any>(),
+    call: { findUnique: async function ({ where }: any) { return (this as any).__db.calls.get(where.id) || null; } },
   } as any;
 }
 
@@ -102,6 +104,7 @@ describe('SHSMS call billing — service', () => {
       return { ok: true, status: 200, json: async () => r } as any;
     }) as any;
     const db = fakeDb(key);
+    db.call.__db = db;
     return { svc: new CallBillingService(db), db, calls };
   };
   const leg = (over: Record<string, string> = {}) => ({ leg: 'L1', call: '1700000000.1', chan: '1700000000.1', did: '31985985', dst: '09121234567', kind: 'out', tenant: 'tnab', ...over });
@@ -143,6 +146,28 @@ describe('SHSMS call billing — service', () => {
     up = true;
     await svc.retryPending();
     assert.equal(db.rows.get('L1').status, 'charged');
+  });
+
+  it('a lost hang-up report is recovered from the call row', async () => {
+    const { svc, db, calls } = setup(p => p === 'authorize' ? { ok: true, allowed: true } : { ok: true, cost: 160, minutes: 2, rate: 80, wallet: 289360 });
+    // the call was diverted to two mobiles; 09122978167 answered and talked 75 s
+    await svc.authorize(leg({ leg: 'A', kind: 'divert', dst: '09122978167' }));
+    await svc.authorize(leg({ leg: 'B', kind: 'divert', dst: '09010946457' }));
+    for (const r of db.rows.values()) r.createdAt = new Date(Date.now() - 5 * 60_000);
+    db.calls.set('C1700000000.1', { st: 'answered', dur: 75, opExt: '09122978167', startedAt: new Date() });
+    await svc.retryPending();
+    assert.equal(db.rows.get('A').status, 'charged');
+    assert.equal(db.rows.get('A').billsec, 75);
+    assert.equal(db.rows.get('B').status, 'free');
+    assert.equal(calls.filter(c => c.path === 'charge').length, 1);
+  });
+
+  it('a leg whose call has not ended yet stays open', async () => {
+    const { svc, db } = setup(() => ({ ok: true, allowed: true }));
+    await svc.authorize(leg());
+    db.rows.get('L1').createdAt = new Date(Date.now() - 5 * 60_000);
+    await svc.retryPending();
+    assert.equal(db.rows.get('L1').status, 'open');
   });
 
   it('a tenant without an SHSMS key is not billed', async () => {

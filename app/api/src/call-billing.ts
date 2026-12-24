@@ -210,13 +210,36 @@ export class CallBillingService implements OnModuleInit {
     if (this.busy) return;
     this.busy = true;
     try {
-      // a leg still «open» after 6 h lost its hang-up report (API restart, crash): nothing to bill
-      await this.db.callCharge.updateMany({ where: { status: 'open', createdAt: { lt: new Date(Date.now() - 6 * 3600_000) } }, data: { status: 'free', error: 'no hang-up report' } });
+      await this.recoverLost();
       // least recently tried first, so a leg that keeps failing does not hold up the others
       const rows = await this.db.callCharge.findMany({ where: { status: 'ended' }, orderBy: { updatedAt: 'asc' }, take: 50, select: { leg: true } });
       for (const r of rows) await this.charge(r.leg);
     } finally {
       this.busy = false;
+    }
+  }
+
+  /**
+   * A leg whose hang-up report never arrived (the API was restarting, say) is still «open». Once the
+   * call itself is in the call list it has ended, and its row says how long the talk was: an outbound
+   * leg's call is that call; a divert leg talked only if it is the number that answered the call.
+   */
+  async recoverLost() {
+    const rows = await this.db.callCharge.findMany({ where: { status: 'open', createdAt: { lt: new Date(Date.now() - 2 * 60_000) } }, orderBy: { createdAt: 'asc' }, take: 100 });
+    for (const r of rows) {
+      const id = r.kind === 'out' ? r.chanCallId || r.callId : r.callId;
+      const call = id ? await this.db.call.findUnique({ where: { id }, select: { st: true, dur: true, opExt: true, startedAt: true } }) : null;
+      if (!call) {
+        // no call row either: after 6 h there is nothing left to go by
+        if (r.createdAt.getTime() < Date.now() - 6 * 3600_000) await this.db.callCharge.update({ where: { leg: r.leg }, data: { status: 'free', error: 'no hang-up report' } });
+        continue;
+      }
+      const talked = call.st === 'answered' || call.st === 'transferred';
+      const same = (a: string | null) => !!a && normalizeDest(a).slice(-10) === normalizeDest(r.dest).slice(-10);
+      const billsec = talked && (r.kind === 'out' || same(call.opExt)) ? Math.max(0, call.dur) : 0;
+      const status = billsec === 0 && r.kind === 'divert' ? 'free' : 'ended';
+      await this.db.callCharge.update({ where: { leg: r.leg }, data: { billsec, status, endedAt: new Date(), error: 'hang-up report lost; duration from the call row' } });
+      if (status === 'ended') await this.charge(r.leg);
     }
   }
 
