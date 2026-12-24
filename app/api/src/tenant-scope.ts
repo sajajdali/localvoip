@@ -101,6 +101,8 @@ export function prefixDest(tenantId: string, dest: string) {
   const [kind, id] = dest.split(':');
   if (!id) return dest;
   if (kind === 'busy' || kind === 'vm' || kind === 'hang' || kind === 'book' || kind === 'booktrack' || kind === 'ai') return dest;
+  // Sound ids are never prefixed (the file on disk is the raw id), so ann:<id> must stay as it is.
+  if (kind === 'ann') return dest;
   if (kind === 'e') {
     const sip = extSipId(tenantId, id);
     return sip ? `e:${sip}` : dest;
@@ -156,6 +158,7 @@ export function prefixDestIfOwned(tenantId: string, dest: string, tenantRaw: Rec
     const sip = extSipId(tenantId, id);
     return sip ? `e:${sip}` : dest;
   }
+  if (kind === 'ann') return dest; // sound ids are not prefixed
   const key = DEST_COLLECTION[kind];
   if (!key || !tenantRaw) return dest;
   const rows = tenantRaw[key];

@@ -263,3 +263,15 @@ describe('dialplan DID → tenant', () => {
     assert.match(ext, new RegExp('GotoIf\\(\\$\\["\\$\\{CC_TENANT\\}"="tenantAAA"\\]\\?cc-ext,' + sipA + ',1\\)'));
   });
 });
+
+describe('tenant announcement destinations', () => {
+  it('keeps ann:<sound id> unprefixed (sound files use the raw id)', () => {
+    const T = 'cmxzuxb00000012zrkzggi0ej';
+    assert.equal(prefixDest(T, 'ann:s1798014258336'), 'ann:s1798014258336');
+    const raw = { snds: [{ id: 's1798014258336' }] };
+    assert.equal(prefixDestIfOwned(T, 'ann:s1798014258336', raw), 'ann:s1798014258336');
+    const ivrs = prefixTenantCollection(T, 'ivrs', [{ id: 'i1', opts: [{ k: '3', dest: 'ann:s1798014258336' }, { k: '4', dest: 'e:201' }] }]);
+    assert.equal(ivrs[0].opts[0].dest, 'ann:s1798014258336');
+    assert.equal(ivrs[0].opts[1].dest, 'e:' + prefixEntityId(T, '201'));
+  });
+});
