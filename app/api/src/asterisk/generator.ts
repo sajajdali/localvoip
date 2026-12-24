@@ -357,6 +357,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     'exten => s,1,Set(__CC_DIR=in)',
     ' same => n,Set(__CC_START=${EPOCH})',
     ' same => n,Set(CHANNEL(hangup_handler_push)=cc-hangup,s,1)',
+    ' same => n,Gosub(cc-recstart,s,1(in))',
     ' same => n,Set(CC_CID=${FILTER(0-9,${CALLERID(num)})})',
     ' same => n,Set(__CC_NUM=${CC_CID})',
     // Accountcode survives Gotos (Exten becomes s) so live callpop can recover the DID
@@ -617,6 +618,20 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ]),
   ]);
 
+  // --- full-call recording, started on the caller (master) channel when a call enters / leaves the PBX.
+  // ARG1 in = the channel is the outside caller; out = it is our extension calling out.
+  // Files older than the retention period are removed by the API (RecordingRetention).
+  X('cc-recstart', [
+    'exten => s,1,GotoIf($["${CC_REC}"!=""]?done)',
+    ' same => n,Set(CC_RECF=cc/${STRFTIME(${EPOCH},,%Y%m%d)}-${FILTER(0-9.,${CHANNEL(linkedid)})}.wav)',
+    ' same => n,GotoIf($["${ARG1}"="out"]?out)',
+    ' same => n,MixMonitor(${CC_RECF},br(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-pt.wav)t(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-op.wav))',
+    ' same => n,Goto(set)',
+    ' same => n(out),MixMonitor(${CC_RECF},br(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-op.wav)t(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-pt.wav))',
+    ' same => n(set),Set(CC_REC=${CC_RECF})',
+    ' same => n(done),Return()',
+  ]);
+
   // --- answer hooks (run on the answering channel)
   X('cc-agent-answer', [
     // ARG1 = 1 -> external member must press 1 to accept (avoids landing in a mobile voicemail)
@@ -632,6 +647,8 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ' same => n,Set(MASTER_CHANNEL(CC_ANSEXT)=${CC_AEXT})',
     ' same => n,Set(MASTER_CHANNEL(CC_ANSTS)=${EPOCH})',
     ' same => n,' + hook('answer', 'orig=${CC_ORIG}&ext=${CC_AEXT}'),
+    // every call is already recorded from its start (cc-recstart)
+    ' same => n,GotoIf($["${MASTER_CHANNEL(CC_REC)}"!=""]?done)',
     ' same => n,GotoIf($["${CC_RECMODE}"="never"]?done)',
     ' same => n,GotoIf($["${CC_RECMODE}"="always"]?rec)',
     ' same => n,GotoIf($["${DB(ccrec/${CC_ASIP})}"="1"]?rec:done)',
@@ -645,6 +662,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     'exten => s,1,Set(MASTER_CHANNEL(CC_ANSEXT)=${CC_OPEXT})',
     ' same => n,Set(MASTER_CHANNEL(CC_ANSTS)=${EPOCH})',
     ' same => n,' + hook('answer', 'orig=${CC_ORIG}&ext=${CC_OPEXT}'),
+    ' same => n,GotoIf($["${MASTER_CHANNEL(CC_REC)}"!=""]?done)',
     ' same => n,GotoIf($["${CC_ORIG}"=""&"${DB(ccrec/${CC_OPEXT})}"!="1"]?done)',
     ' same => n,Set(CC_RECF=cc/${STRFTIME(${EPOCH},,%Y%m%d)}-${FILTER(0-9.,${CHANNEL(linkedid)})}.wav)',
     ' same => n,MixMonitor(${CC_RECF},br(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-pt.wav)t(${ASTSPOOLDIR}/monitor/${CC_RECF:0:-4}-op.wav))',
@@ -686,8 +704,10 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     ' same => n,Set(__AI_CALL_UUID=${UUID()})',
     // one recording for the whole call: patient, AI and, after a transfer, the doctor
     ...(ai.record !== false ? [
+      ' same => n,GotoIf($["${CC_REC}"!=""]?airec)',
       ' same => n,Set(CC_REC=cc/${STRFTIME(${EPOCH},,%Y%m%d)}-${FILTER(0-9.,${CHANNEL(linkedid)})}.wav)',
       ' same => n,MixMonitor(${CC_REC})',
+      ' same => n(airec),NoOp()',
     ] : []),
     ` same => n,Set(CC_CURL=\${CURL(${opts.hookUrl}/aimeta?s=${opts.hookSecret},uuid=\${AI_CALL_UUID}&num=\${CC_NUM})})`,
     ' same => n,Dial(Local/ai@cc-ai-session/n,,g)',
@@ -783,6 +803,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     'exten => _X.,1,Set(__CC_DIR=out)',
     ' same => n,Set(__CC_START=${EPOCH})',
     ' same => n,Set(CHANNEL(hangup_handler_push)=cc-hangup,s,1)',
+    ' same => n,Gosub(cc-recstart,s,1(out))',
     ' same => n,Set(__CC_QUEUE=پیگیری پیام صوتی)',
     ' same => n,Goto(cc-dialout,${EXTEN},1)',
   ]);
@@ -918,6 +939,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
         ' same => n,Set(__CC_DIR=out)', ' same => n,Set(__CC_START=${EPOCH})',
         ' same => n,Set(__CC_OPEXT=${FILTER(0-9,${CALLERID(num)})})', ' same => n,Set(__CC_QUEUE=تماس خروجی)',
         ' same => n,Set(CHANNEL(hangup_handler_push)=cc-hangup,s,1)',
+        ' same => n,Gosub(cc-recstart,s,1(out))',
         ' same => n(dial),NoOp()',
       );
       // Tenant phones must never place calls on platform/shared trunks or other tenants' CLIs.
