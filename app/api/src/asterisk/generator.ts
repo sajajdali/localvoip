@@ -737,9 +737,13 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     `exten => ${ex},1,Set(__CC_QUEUE=${queue})`,
     ' same => n,Answer()',
     ' same => n,Set(CC_BOOKTS=${EPOCH})',
+    // Reaching the booking line means the call was served, not missed — also when the caller hangs up
+    // mid-way (the lines after AGI never run then) or the booking system errors. An operator who answers
+    // later (fallback) overwrites CC_ANSTS with the real answer time.
+    ' same => n,ExecIf($["${CC_ANSTS}"=""]?Set(CC_ANSTS=${CC_BOOKTS}))',
     ` same => n,AGI(agi://127.0.0.1:4573/${script})`,
-    // served by the booking line itself: not a missed call
-    ' same => n,ExecIf($["${BOOK_RESULT}"!="" & "${BOOK_RESULT}"!="error" & "${BOOK_RESULT}"!="disabled"]?Set(CC_ANSTS=${CC_BOOKTS}))',
+    // booking switched off: the caller never reached it, so it does not count as served
+    ' same => n,ExecIf($["${BOOK_RESULT}"="disabled" & "${CC_ANSTS}"="${CC_BOOKTS}"]?Set(CC_ANSTS=))',
     ` same => n,GotoIf($["\${BOOK_RESULT}"="back"]?${bookingDest(cfg, 'backDest')})`,
     ' same => n,GotoIf($["${AGISTATUS}"!="SUCCESS" | "${BOOK_RESULT}"="" | "${BOOK_RESULT}"="error" | "${BOOK_RESULT}"="disabled"]?fail)',
     ' same => n,Hangup()',
