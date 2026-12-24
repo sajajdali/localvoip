@@ -16,6 +16,8 @@ const Mark = ({ size = 46 }) => (
 const digits = (s, n) => String(s || '').replace(/[^0-9۰-۹]/g, '').slice(0, n);
 const latin = s => String(s || '').replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
 
+import ForgotPassword from './ForgotPassword.jsx';
+
 export default function Login({ onDone }) {
   const [u, setU] = React.useState('');
   const [p, setP] = React.useState('');
@@ -25,9 +27,6 @@ export default function Login({ onDone }) {
   const [cap, setCap] = React.useState(null);
   const [code, setCode] = React.useState('');
   const [mode, setMode] = React.useState('login');
-  const [sms, setSms] = React.useState('');
-  const [np, setNp] = React.useState('');
-  const [np2, setNp2] = React.useState('');
   const newCaptcha = React.useCallback(async () => {
     setCode('');
     try { setCap(await api('/auth/captcha')); } catch (e2) { setCap(null); }
@@ -41,43 +40,17 @@ export default function Login({ onDone }) {
     catch (e2) { setErr(e2.message); newCaptcha(); }
     finally { setBusy(false); }
   };
-  const sendCode = async e => {
-    e.preventDefault();
-    setBusy(true); setErr(''); setOk('');
-    try {
-      const r = await api('/auth/forgot', { username: u.trim(), captchaId: cap && cap.id, captcha: code });
-      setOk(r.message || 'اگر برای این حساب شماره موبایل ثبت شده باشد، کد پیامک می‌شود.');
-      setMode('code');
-      setSms('');
-    } catch (e2) { setErr(e2.message); newCaptcha(); }
-    finally { setBusy(false); }
+  const goForgot = () => { setMode('forgot'); setErr(''); setOk(''); setP(''); };
+  const backFromForgot = (r) => {
+    setMode('login'); setErr(''); setP('');
+    if (r && r.username) { setU(r.username); setOk('رمز عبور عوض شد؛ با رمز جدید وارد شوید.'); } else setOk('');
+    newCaptcha();
   };
-  const savePassword = async e => {
-    e.preventDefault();
-    setBusy(true); setErr(''); setOk('');
-    if (np !== np2) { setErr('رمز جدید و تکرار آن یکی نیستند'); setBusy(false); return; }
-    try {
-      const r = await api('/auth/reset', { username: u.trim(), code: latin(sms), password: np });
-      setOk(r.message || 'رمز عبور عوض شد؛ اکنون وارد شوید.');
-      setMode('login');
-      setP(''); setNp(''); setNp2(''); setSms('');
-      newCaptcha();
-    } catch (e2) { setErr(e2.message); }
-    finally { setBusy(false); }
-  };
-  const goForgot = () => { setMode('forgot'); setErr(''); setOk(''); setP(''); newCaptcha(); };
-  const goLogin = () => { setMode('login'); setErr(''); setOk(''); setSms(''); setNp(''); setNp2(''); newCaptcha(); };
 
   const loginReady = u && p && code.length >= 5;
-  const forgotReady = u && code.length >= 5;
-  const resetReady = latin(sms).length === 6 && np.length >= 6 && np2.length >= 6;
-  const onSubmit = mode === 'login' ? submitLogin : mode === 'forgot' ? sendCode : savePassword;
-  const title = mode === 'login' ? 'ورود به سامانه' : mode === 'forgot' ? 'فراموشی رمز عبور' : 'کد پیامک و رمز جدید';
-  const sub = mode === 'login'
-    ? 'نام کاربری و رمز عبوری را که مدیر سامانه به شما داده وارد کنید.'
-    : mode === 'forgot'
-      ? 'نام کاربری را وارد کنید. اگر موبایل برای این حساب ثبت شده باشد، کد ۶ رقمی پیامک می‌شود.'
-      : 'کد پیامک‌شده را وارد کنید و رمز جدید بگذارید. کد تا ۵ دقیقه معتبر است.';
+  const onSubmit = submitLogin;
+  const title = 'ورود به سامانه';
+  const sub = 'نام کاربری و رمز عبوری را که مدیر سامانه به شما داده وارد کنید.';
 
   return (
     <div dir="rtl" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20, fontFamily: "'IRANSansX',Tahoma,sans-serif", background: 'radial-gradient(1100px 520px at 88% -8%,#D9EEEE 0%,rgba(217,238,238,0) 60%),radial-gradient(900px 480px at 0% 0%,#E3EAF6 0%,rgba(227,234,246,0) 55%),#F1F4F8' }}>
@@ -103,6 +76,7 @@ export default function Login({ onDone }) {
             ))}
           </div>
         </div>
+        {mode === 'forgot' ? <ForgotPassword onBack={backFromForgot} /> : (
         <form onSubmit={onSubmit} style={{ padding: '40px 38px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
             <div style={{ display: 'inline-flex', fontSize: 11, fontWeight: 700, color: '#0A5C5B', background: '#E3F2F1', border: '1px solid #C7E6E3', padding: '3px 11px', borderRadius: 999, marginBottom: 8 }}>{mode === 'login' ? 'ورود کاربران' : 'بازیابی رمز'}</div>
@@ -115,17 +89,7 @@ export default function Login({ onDone }) {
             <label style={label}>رمز عبور
               <input type="password" value={p} onChange={e => setP(e.target.value)} autoComplete="current-password" style={{ ...field, direction: 'ltr', textAlign: 'right' }} /></label>
           ) : null}
-          {mode === 'code' ? (
-            <>
-              <label style={label}>کد پیامک
-                <input value={sms} onChange={e => setSms(digits(e.target.value, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="۶ رقم" style={{ ...field, direction: 'ltr', textAlign: 'center', letterSpacing: 4 }} /></label>
-              <label style={label}>رمز جدید
-                <input type="password" value={np} onChange={e => setNp(e.target.value)} autoComplete="new-password" style={{ ...field, direction: 'ltr', textAlign: 'right' }} /></label>
-              <label style={label}>تکرار رمز جدید
-                <input type="password" value={np2} onChange={e => setNp2(e.target.value)} autoComplete="new-password" style={{ ...field, direction: 'ltr', textAlign: 'right' }} /></label>
-            </>
-          ) : null}
-          {mode !== 'code' ? (
+          {mode === 'login' ? (
             <label style={label}>کد امنیتی
               <div className="cc-cap" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input value={code} onChange={e => setCode(digits(e.target.value, 5))} inputMode="numeric" autoComplete="off" placeholder="عدد تصویر" style={{ ...field, direction: 'ltr', textAlign: 'center', letterSpacing: 4, flex: 1, minWidth: 0 }} />
@@ -140,18 +104,11 @@ export default function Login({ onDone }) {
           {mode === 'login' ? (
             <button disabled={busy || !loginReady} style={{ border: 'none', background: 'linear-gradient(120deg,#0B2545,#0D5C63)', color: '#fff', padding: '13px 18px', borderRadius: 14, fontSize: 14, fontWeight: 700, cursor: busy || !loginReady ? 'default' : 'pointer', opacity: busy || !loginReady ? 0.55 : 1, boxShadow: '0 12px 24px -14px rgba(11,37,69,.8)', marginTop: 4 }}>{busy ? 'در حال ورود…' : 'ورود به سامانه'}</button>
           ) : null}
-          {mode === 'forgot' ? (
-            <button disabled={busy || !forgotReady} style={{ border: 'none', background: 'linear-gradient(120deg,#0B2545,#0D5C63)', color: '#fff', padding: '13px 18px', borderRadius: 14, fontSize: 14, fontWeight: 700, cursor: busy || !forgotReady ? 'default' : 'pointer', opacity: busy || !forgotReady ? 0.55 : 1, marginTop: 4 }}>{busy ? 'در حال ارسال…' : 'ارسال کد پیامک'}</button>
-          ) : null}
-          {mode === 'code' ? (
-            <button disabled={busy || !resetReady} style={{ border: 'none', background: 'linear-gradient(120deg,#0B2545,#0D5C63)', color: '#fff', padding: '13px 18px', borderRadius: 14, fontSize: 14, fontWeight: 700, cursor: busy || !resetReady ? 'default' : 'pointer', opacity: busy || !resetReady ? 0.55 : 1, marginTop: 4 }}>{busy ? 'در حال ذخیره…' : 'ثبت رمز جدید'}</button>
-          ) : null}
           {mode === 'login' ? (
             <button type="button" onClick={goForgot} style={{ border: 'none', background: 'none', color: '#0A5C5B', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', padding: 0 }}>فراموشی رمز عبور</button>
-          ) : (
-            <button type="button" onClick={goLogin} style={{ border: 'none', background: 'none', color: '#0A5C5B', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', padding: 0 }}>بازگشت به ورود</button>
-          )}
+          ) : null}
         </form>
+        )}
       </div>
     </div>
   );
