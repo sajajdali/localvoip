@@ -11677,14 +11677,14 @@ export default function AppView({ vm }) {
         </div>
       </>) : null}
       {(vm.upd?.newVersion) ? (<>
-        <div style={{position: "fixed", top: "18px", left: "50%", transform: "translateX(-50%)", zIndex: "80", background: "#0B2545", color: "#fff", padding: "10px 12px 10px 18px", borderRadius: "14px", fontSize: "13px", fontWeight: "700", boxShadow: "0 14px 34px rgba(0,0,0,.25)", display: "flex", alignItems: "center", gap: "14px"}}>
+        <div style={{position: "fixed", top: "18px", left: "50%", transform: "translateX(-50%)", zIndex: "300", background: "#0B2545", color: "#fff", padding: "10px 12px 10px 18px", borderRadius: "14px", fontSize: "13px", fontWeight: "700", boxShadow: "0 14px 34px rgba(0,0,0,.25)", display: "flex", alignItems: "center", gap: "14px"}}>
           <span style={{width: "8px", height: "8px", borderRadius: "50%", background: "#0E7C7B"}} />
           {"نسخه جدید پنل نصب شده است"}
           <button onClick={vm.upd?.reload} style={{background: "#0E7C7B", color: "#0A3D3C", border: "none", padding: "7px 14px", borderRadius: "10px", fontSize: "12px", fontWeight: "800", cursor: "pointer", fontFamily: "inherit"}}>{"به‌روزرسانی"}</button>
         </div>
       </>) : null}
       {(vm.toast?.show) ? (<>
-        <div style={{position: "fixed", top: "22px", left: "50%", transform: "translateX(-50%)", zIndex: "70", background: "#fff", color: "#0B2545", padding: "12px 16px", borderRadius: "14px", fontSize: "13px", fontWeight: "600", boxShadow: "0 14px 34px rgba(11,37,69,.18)", display: "flex", alignItems: "center", gap: "10px", border: "1px solid #DDE2EA", maxWidth: "calc(100vw - 40px)"}}>
+        <div style={{position: "fixed", top: "22px", left: "50%", transform: "translateX(-50%)", zIndex: "300", background: "#fff", color: "#0B2545", padding: "12px 16px", borderRadius: "14px", fontSize: "13px", fontWeight: "600", boxShadow: "0 14px 34px rgba(11,37,69,.18)", display: "flex", alignItems: "center", gap: "10px", border: "1px solid #DDE2EA", maxWidth: "calc(100vw - 40px)"}}>
           <span style={{width: "24px", height: "24px", borderRadius: "50%", background: "#0E7C7B", color: "#fff", display: "grid", placeItems: "center", fontSize: "12px", flexShrink: "0"}}>{"✓"}</span>
           {vm.toast?.text}
         </div>
