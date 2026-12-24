@@ -8,56 +8,56 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  username  String   @unique
-  password  String
-  name      String
+  id               String          @id @default(cuid())
+  username         String          @unique
+  password         String
+  name             String
   /// Iranian mobile for password-reset SMS (09xxxxxxxxx). Empty = reset cannot send.
-  phone     String?
-  role      String // admin | supervisor | operator | accounting | reception | emergency
-  ext       String?
-  title     String? // shown under the name after login, instead of «role · extension»
+  phone            String?
+  role             String // admin | supervisor | operator | accounting | reception | emergency
+  ext              String?
+  title            String? // shown under the name after login, instead of «role · extension»
   /// Kamilo زیبایار agent_id — matched on inbound «ارتباط با اپراتور» for preferred ring
-  apiId     String?
+  apiId            String?
   /// System recording id (snds) played before preferred ring: «شما در حال اتصال به {name} هستید»
-  announceSnd String?
+  announceSnd      String?
   /// System recording id (snds) played when preferred agent misses/unavailable before queue
   queueAnnounceSnd String?
-  active    Boolean  @default(true)
-  perms     Json? // {section: [view|add|edit|delete]}; empty = the role's defaults
-  tenantId  String?
-  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  dids      DidAssignment[]
-  createdAt DateTime @default(now())
+  active           Boolean         @default(true)
+  perms            Json? // {section: [view|add|edit|delete]}; empty = the role's defaults
+  tenantId         String?
+  tenant           Tenant?         @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  dids             DidAssignment[]
+  createdAt        DateTime        @default(now())
 
   @@index([tenantId])
   @@index([apiId])
 }
 
 model Tenant {
-  id          String          @id @default(cuid())
-  name        String
-  slug        String          @unique
-  active      Boolean         @default(true)
-  defaultDest String          @default("")
-  note        String?
+  id             String          @id @default(cuid())
+  name           String
+  slug           String          @unique
+  active         Boolean         @default(true)
+  defaultDest    String          @default("")
+  note           String?
   /// Feature flags: { booking, ivr, queues, exts, inbound, outbound, recordings }
-  features    Json?
+  features       Json?
   /// Subscription: 1w | 1m | 6m | 1y | 2y | 3y
-  planPeriod  String          @default("1m")
+  planPeriod     String          @default("1m")
   /// Price for one plan period (تومان)
-  priceToman  Int             @default(0)
-  expiresAt   DateTime?
+  priceToman     Int             @default(0)
+  expiresAt      DateTime?
   /// Explicit lock (admin or unpaid expiry); also derived when expiresAt < now
-  locked      Boolean         @default(false)
+  locked         Boolean         @default(false)
   /// Storage quota in mebibytes (default 2048 = 2 GB)
-  storageQuotaMb Int          @default(2048)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  dids        DidAssignment[]
-  users       User[]
-  configs     TenantConfig[]
-  payments    TenantPayment[]
+  storageQuotaMb Int             @default(2048)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  dids           DidAssignment[]
+  users          User[]
+  configs        TenantConfig[]
+  payments       TenantPayment[]
 }
 
 /// Simulated (or future real) payments that extend tenant access.
@@ -126,14 +126,14 @@ model AuditLog {
 }
 
 model Patient {
-  phone     String   @id
+  phone     String    @id
   name      String
   nid       String?
   surgery   String?
-  source    String   @default("local")
+  source    String    @default("local")
   crm       Json? // the CRM's full answer at the last lookup
   crmAt     DateTime?
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime  @updatedAt
 }
 
 model Call {
@@ -223,7 +223,7 @@ model WebhookLog {
   httpCode Int?
   error    String?
   ms       Int
-  eventRef Int?     // CallEvent.id this attempt delivered (null for tests)
+  eventRef Int? // CallEvent.id this attempt delivered (null for tests)
 
   @@index([at])
 }
@@ -345,23 +345,23 @@ model CrmCheck {
 
 /// «ارجاع»: a call handed to an extension with a topic and a written reason; every step is a ReferralEvent.
 model Referral {
-  id           Int       @id @default(autoincrement())
-  callId       String
-  phone        String
-  topic        String
-  priority     String    @default("normal") // normal | urgent
-  status       String    @default("open") // open | done
-  toExt        String
-  toName       String
-  fromUserId   String
-  fromName     String
-  fromExt      String?
-  seenAt       DateTime?
-  doneAt       DateTime?
-  result       String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  events       ReferralEvent[]
+  id         Int             @id @default(autoincrement())
+  callId     String
+  phone      String
+  topic      String
+  priority   String          @default("normal") // normal | urgent
+  status     String          @default("open") // open | done
+  toExt      String
+  toName     String
+  fromUserId String
+  fromName   String
+  fromExt    String?
+  seenAt     DateTime?
+  doneAt     DateTime?
+  result     String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  events     ReferralEvent[]
 
   @@index([toExt, status])
   @@index([callId])
@@ -387,37 +387,67 @@ model ReferralEvent {
 
 /// One call on the phone booking line («نوبت‌دهی تلفنی»): booking, follow-up, reminder or cancellation call.
 model BookingLog {
-  id        Int       @id @default(autoincrement())
-  at        DateTime  @default(now())
-  uniqueId  String?
-  callId    String? // Call.id of the same channel (inbound calls)
-  tenantId  String?
-  caller    String?
-  kind      String // book | mata | follow | remind | cancelnotice | none
-  result    String // booked | duplicate | not_booked | link_sent | found | inactive | not_found | cancelled | confirmed | notified | no_slots | invalid | back | hangup | error
-  doctor    String?
-  slotAt    DateTime?
-  offered   Int       @default(0)
-  mobile    String?
-  natMasked String? // national code, last four digits (for lists)
-  nationalCode String? // the national code the caller keyed (shown in the call's detail)
-  code      String? // tracking code
-  apptId    String?
-  survey    Int? // 1..5 after a booking
-  surveyRec String? // voice comment, relative to the monitor spool
-  surveyText String? // the comment as text (speech-to-text)
-  surveyAi  Json? // {category, sentiment, summary, topics, action, needsCall}
-  surveyAiState String @default("none") // none | queued | done | empty | failed
+  id            Int       @id @default(autoincrement())
+  at            DateTime  @default(now())
+  uniqueId      String?
+  callId        String? // Call.id of the same channel (inbound calls)
+  tenantId      String?
+  caller        String?
+  kind          String // book | mata | follow | remind | cancelnotice | none
+  result        String // booked | duplicate | not_booked | link_sent | found | inactive | not_found | cancelled | confirmed | notified | no_slots | invalid | back | hangup | error
+  doctor        String?
+  slotAt        DateTime?
+  offered       Int       @default(0)
+  mobile        String?
+  natMasked     String? // national code, last four digits (for lists)
+  nationalCode  String? // the national code the caller keyed (shown in the call's detail)
+  code          String? // tracking code
+  apptId        String?
+  survey        Int? // 1..5 after a booking
+  surveyRec     String? // voice comment, relative to the monitor spool
+  surveyText    String? // the comment as text (speech-to-text)
+  surveyAi      Json? // {category, sentiment, summary, topics, action, needsCall}
+  surveyAiState String    @default("none") // none | queued | done | empty | failed
   surveyAiError String?
-  error     String?
-  steps     Json? // [{s: step, k: keys pressed, v: value, t: ms from the start}]
-  secs      Int       @default(0)
-  follow    String    @default("") // follow-up of a caller who did not book: '' | todo | called | done
-  followNote String?
-  followBy  String?
-  followAt  DateTime?
+  error         String?
+  steps         Json? // [{s: step, k: keys pressed, v: value, t: ms from the start}]
+  secs          Int       @default(0)
+  follow        String    @default("") // follow-up of a caller who did not book: '' | todo | called | done
+  followNote    String?
+  followBy      String?
+  followAt      DateTime?
 
   @@index([at])
   @@index([callId])
   @@index([tenantId])
+}
+
+/// One outbound or diverted call leg the call center reports to SHSMS for billing.
+/// status: open (dialing) | blocked (refused before dialing) | ended (waiting to be charged) | charged | free (nothing to charge) | failed
+model CallCharge {
+  leg         String    @id
+  callId      String? // 'C' + linkedid: the Call row of the whole call
+  chanCallId  String? // 'C' + UNIQUEID of the channel that dialed out (an outbound call's own row)
+  tenantId    String?
+  did         String // the number shown to the other side; SHSMS bills its owner
+  dest        String
+  destType    String // tehran | mobile | other | international | emergency
+  kind        String // out | divert
+  status      String    @default("open")
+  reason      String? // why it was refused, in Persian
+  billsec     Int       @default(0)
+  minutes     Int       @default(0)
+  rate        Int       @default(0)
+  cost        Int       @default(0)
+  walletAfter Int?
+  tries       Int       @default(0)
+  error       String?
+  endedAt     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([callId])
+  @@index([chanCallId])
+  @@index([status])
+  @@index([tenantId, createdAt])
 }

@@ -708,6 +708,9 @@ export default function AppView({ vm }) {
                             <span style={{width: "7px", height: "7px", borderRadius: "50%", background: row?.status?.fg}} />
                             {row?.status?.label}
                           </span>
+                          {(row?.hasBill) ? (<>
+                            <div title={row?.billTip} style={{marginTop: "5px", marginRight: "4px", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: "700", color: row?.billFg, background: row?.billBg, borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap"}}>{row?.billText}</div>
+                          </>) : null}
                           {(row?.hasSms) ? (<>
                             <div title={row?.smsTip} style={{marginTop: "5px", marginRight: "4px", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: "700", color: "#0A5C5B", background: "#EEF8F7", borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap"}}>
                               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" /></svg>

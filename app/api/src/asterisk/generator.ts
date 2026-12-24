@@ -607,15 +607,37 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     'exten => _X.,1,GotoIf($["${CC_TENANT}"=""]?plat)',
     ' same => n,Set(CC_OUTCLI=${DB(ccoutcli/${CC_TENANT})})',
     ' same => n,GotoIf($["${CC_OUTCLI}"=""]?deny)',
+    // SHSMS billing: a negative wallet (or an international number) stops the divert; the call moves on
+    ' same => n,Gosub(cc-billauth,s,1(${CC_OUTCLI},${EXTEN},divert))',
+    ' same => n,GotoIf($["${CC_BILLOK}"="0"]?billno)',
     ' same => n,Dial(PJSIP/${EXTEN}@trunk-t31985,60,b(cc-trunk-cid^s^1(${CC_OUTCLI})))',
     ' same => n,Hangup()',
     ' same => n(deny),Congestion(5)',
     ' same => n,Hangup()',
+    ' same => n(billno),Hangup(21)',
     ...(trunk ? [
       ` same => n(plat),Dial(PJSIP/\${EXTEN}@trunk-${sid(trunk.id)},60)`, ' same => n,Hangup()',
     ] : [
       ' same => n(plat),NoOp(no active trunk)', ' same => n,Congestion(5)',
     ]),
+  ]);
+
+  // --- SHSMS call billing (see call-billing.ts). ARG1 = number shown to the other side, ARG2 = number
+  // dialled, ARG3 = out | divert. Sets CC_BILLOK=0 when the leg must not be placed; otherwise reports
+  // the answered seconds when this channel hangs up. An API that does not answer lets the call through.
+  X('cc-billauth', [
+    'exten => s,1,Set(CC_BILLOK=1)',
+    ' same => n,Set(CC_BILLLEG=${UNIQUEID}-${EPOCH})',
+    ' same => n,' + `Set(CC_BILL=\${CURL(${opts.hookUrl}/billauth?s=${opts.hookSecret},leg=\${CC_BILLLEG}&call=\${CHANNEL(linkedid)}&chan=\${UNIQUEID}&did=\${ARG1}&dst=\${URIENCODE(\${ARG2})}&kind=\${ARG3}&tenant=\${CC_TENANT})})`,
+    ' same => n,GotoIf($["${CC_BILL}"="block"]?no)',
+    ' same => n,Set(CHANNEL(hangup_handler_push)=cc-billend,s,1(${CC_BILLLEG}))',
+    ' same => n,Return()',
+    ' same => n(no),Set(CC_BILLOK=0)',
+    ' same => n,Return()',
+  ]);
+  X('cc-billend', [
+    'exten => s,1,' + hook('billend', 'leg=${ARG1}&secs=${ANSWEREDTIME}'),
+    ' same => n,Return()',
   ]);
 
   // --- full-call recording, started on the caller (master) channel when a call enters / leaves the PBX.
@@ -969,11 +991,13 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
       L2.push(
         ` same => n,Set(__CC_NUM=${num})`,
         ` same => n,${ccEvent('call.started', 'Uid: ${UNIQUEID},Dir: out,Num: ${URIENCODE(${CC_NUM})},Opext: ${CC_OPEXT},Callback: ${IF($["${CC_ORIG}"!=""]?1:0)}')}`,
+        // SHSMS billing: a negative wallet (or an international number) refuses the call
+        ...(opts.tenantId ? [' same => n,Gosub(cc-billauth,s,1(${CC_USECLI},${CC_NUM},out))', ' same => n,GotoIf($["${CC_BILLOK}"="0"]?billno)'] : []),
         ` same => n,Dial(PJSIP/\${CC_NUM}@trunk-${sid(r.trunk)},60,TU(cc-callee-answer)${cid})`,
         ' same => n,Hangup()',
       );
       if (opts.tenantId) {
-        L2.push(' same => n(deny),Congestion(5)', ' same => n,Hangup()', ' same => n(skip),Return()');
+        L2.push(' same => n(deny),Congestion(5)', ' same => n,Hangup()', ' same => n(billno),Congestion(5)', ' same => n,Hangup()', ' same => n(skip),Return()');
       }
       if (opts.denyOtherTenants) {
         L2.push(' same => n(skiptenant),Return()');

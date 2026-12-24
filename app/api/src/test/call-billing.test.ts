@@ -1,0 +1,176 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { generate } from '../asterisk/generator';
+import { CallBillingService, blockReason, destType, normalizeDest, shsmsNumber } from '../call-billing';
+import { env } from '../env';
+
+const cfg = () => ({
+  exts: [{ n: '201', name: 'T', sip: 'tnab_201', secret: 'x', tenantId: 'tnab' }],
+  trunks: [{ id: 't31985', on: true, type: 'SIP', host: '1.2.3.4', name: 'p' }], vqs: [], ivrs: [], snds: [], routes: [],
+  oroutes: [{ id: 'o2', on: true, name: 'tout', pats: '0X.', trunk: 't31985', tenantId: 'tnab', cli: '31985985', auto: true }],
+  tgroups: [], tconds: [], holidays: [], rgroups: [], fmes: {}, blist: [],
+  bset: { anon: false, action: 'hang' },
+} as any);
+
+const section = (text: string, name: string) => {
+  const i = text.indexOf(`[${name}]`);
+  assert.ok(i >= 0, `missing [${name}]`);
+  const j = text.indexOf('\n[', i + 1);
+  return text.slice(i, j < 0 ? undefined : j);
+};
+
+describe('SHSMS call billing — destinations', () => {
+  it('classifies like SHSMS', () => {
+    assert.equal(destType('22457450'), 'tehran');
+    assert.equal(destType('02122457450'), 'tehran');
+    assert.equal(destType('09121234567'), 'mobile');
+    assert.equal(destType('+989121234567'), 'mobile');
+    assert.equal(destType('۰۹۱۲۱۲۳۴۵۶۷'), 'mobile');
+    assert.equal(destType('03132221111'), 'other');
+    assert.equal(destType('00441234567890'), 'international');
+    assert.equal(destType('115'), 'emergency');
+    assert.equal(normalizeDest('00989121234567'), '09121234567');
+  });
+
+  it('only 31985xxx numbers are SHSMS numbers', () => {
+    assert.equal(shsmsNumber('31985985'), '31985985');
+    assert.equal(shsmsNumber('02131985985'), '31985985');
+    assert.equal(shsmsNumber('21009766'), '');
+  });
+
+  it('says exactly why a leg was refused', () => {
+    assert.match(blockReason('divert', '09121234567', { reason: 'negative_balance', wallet: -12000 }), /^دایورت به 09121234567 برقرار نشد: شارژ پنل shsms منفی است \(.*۱۲٬۰۰۰ تومان\)$/);
+    assert.match(blockReason('out', '0044123', { reason: 'international' }), /تماس خروجی با 0044123 برقرار نشد: تماس بین‌المللی مجاز نیست/);
+  });
+});
+
+describe('SHSMS call billing — dialplan', () => {
+  const text = generate(cfg(), { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp/moh' }).files['extensions.conf'];
+
+  it('tenant outbound calls are checked before dialling and refused when blocked', () => {
+    const i = text.indexOf('Gosub(cc-billauth,s,1(${CC_USECLI},${CC_NUM},out))');
+    assert.ok(i > 0);
+    assert.ok(i < text.indexOf('Dial(PJSIP/${CC_NUM}@trunk-t31985', i));
+    assert.match(text.slice(i), /GotoIf\(\$\["\$\{CC_BILLOK\}"="0"\]\?billno\)[\s\S]*n\(billno\),Congestion\(5\)/);
+  });
+
+  it('diverts to outside numbers are checked too; a refused divert just fails that leg', () => {
+    const s = section(text, 'cc-outext');
+    assert.ok(s.indexOf('Gosub(cc-billauth,s,1(${CC_OUTCLI},${EXTEN},divert))') < s.indexOf('Dial(PJSIP/${EXTEN}@trunk-t31985,60,b('));
+    assert.match(s, /n\(billno\),Hangup\(21\)/);
+    // platform calls (no tenant) are not billed
+    assert.ok(s.indexOf('n(plat)') > s.indexOf('n(billno)'));
+  });
+
+  it('a leg that may go reports its answered seconds when it hangs up', () => {
+    const a = section(text, 'cc-billauth');
+    assert.match(a, /billauth\?s=s,leg=\$\{CC_BILLLEG\}&call=\$\{CHANNEL\(linkedid\)\}&chan=\$\{UNIQUEID\}&did=\$\{ARG1\}&dst=\$\{URIENCODE\(\$\{ARG2\}\)\}&kind=\$\{ARG3\}&tenant=\$\{CC_TENANT\}/);
+    // an API that does not answer ("" ≠ "block") lets the call through
+    assert.match(a, /GotoIf\(\$\["\$\{CC_BILL\}"="block"\]\?no\)/);
+    assert.match(a, /hangup_handler_push\)=cc-billend,s,1\(\$\{CC_BILLLEG\}\)/);
+    assert.match(section(text, 'cc-billend'), /billend\?s=s,leg=\$\{ARG1\}&secs=\$\{ANSWEREDTIME\}/);
+  });
+});
+
+/** In-memory CallCharge table, enough for the service. */
+function fakeDb() {
+  const rows = new Map<string, any>();
+  return {
+    rows,
+    callCharge: {
+      upsert: async ({ where, create }: any) => { if (!rows.has(where.leg)) rows.set(where.leg, { tries: 0, billsec: 0, cost: 0, minutes: 0, rate: 0, createdAt: new Date(), ...create }); return rows.get(where.leg); },
+      findUnique: async ({ where }: any) => rows.get(where.leg) || null,
+      update: async ({ where, data }: any) => {
+        const r = rows.get(where.leg);
+        for (const [k, v] of Object.entries(data)) r[k] = v && typeof v === 'object' && 'increment' in (v as any) ? (r[k] || 0) + (v as any).increment : v;
+        return r;
+      },
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [...rows.values()].filter(r => r.status === 'ended'),
+    },
+    tenant: { findUnique: async () => ({ name: 'بهتن ۲۴' }) },
+  } as any;
+}
+
+describe('SHSMS call billing — service', () => {
+  const realFetch = globalThis.fetch;
+  const saved = { base: env.shsmsVoipBaseUrl, secret: env.voipActivationSecret };
+  afterEach(() => { globalThis.fetch = realFetch; (env as any).shsmsVoipBaseUrl = saved.base; (env as any).voipActivationSecret = saved.secret; });
+
+  const setup = (answer: (path: string, body: any) => any) => {
+    (env as any).shsmsVoipBaseUrl = 'https://shsms.test';
+    (env as any).voipActivationSecret = 'secret';
+    const calls: { path: string; body: any }[] = [];
+    globalThis.fetch = (async (url: string, init: any) => {
+      const path = String(url).split('/').pop()!;
+      const body = JSON.parse(init.body);
+      calls.push({ path, body });
+      const r = answer(path, body);
+      if (r instanceof Error) throw r;
+      return { ok: true, status: 200, json: async () => r } as any;
+    }) as any;
+    const db = fakeDb();
+    return { svc: new CallBillingService(db), db, calls };
+  };
+  const leg = (over: Record<string, string> = {}) => ({ leg: 'L1', call: '1700000000.1', chan: '1700000000.1', did: '31985985', dst: '09121234567', kind: 'out', tenant: 'tnab', ...over });
+
+  it('a negative wallet refuses the call and keeps the reason for the call list', async () => {
+    const { svc, db } = setup(() => ({ ok: true, billable: true, allowed: false, reason: 'negative_balance', wallet: -400 }));
+    assert.equal(await svc.authorize(leg({ kind: 'divert' })), 'block');
+    const r = db.rows.get('L1');
+    assert.equal(r.status, 'blocked');
+    assert.equal(r.callId, 'C1700000000.1');
+    assert.match(r.reason, /دایورت به 09121234567 برقرار نشد: شارژ پنل shsms منفی است/);
+    const lines = await (svc as any).forCalls.call({ db: { callCharge: { findMany: async () => [r] } } }, ['C1700000000.1']);
+    assert.equal(lines.get('C1700000000.1').blocked, true);
+  });
+
+  it('an allowed call is charged with its answered seconds once it hangs up', async () => {
+    const { svc, db, calls } = setup(p => p === 'authorize' ? { ok: true, billable: true, allowed: true, wallet: 9000 } : { ok: true, billable: true, cost: 1800, minutes: 2, rate: 900, wallet: 7200 });
+    assert.equal(await svc.authorize(leg()), 'ok');
+    await svc.end({ leg: 'L1', secs: '61' });
+    await new Promise(r => setTimeout(r, 20));
+    const r = db.rows.get('L1');
+    assert.equal(r.status, 'charged');
+    assert.equal(r.cost, 1800);
+    assert.equal(r.walletAfter, 7200);
+    const charge = calls.find(c => c.path === 'charge')!;
+    assert.deepEqual([charge.body.external_id, charge.body.number, charge.body.billsec, charge.body.kind, charge.body.tenant], ['L1', '31985985', 61, 'outbound', 'بهتن ۲۴']);
+  });
+
+  it('SHSMS down: the call goes ahead and the charge is retried', async () => {
+    let up = false;
+    const { svc, db } = setup(p => (!up ? new Error('ECONNREFUSED') : p === 'charge' ? { ok: true, billable: true, cost: 300, minutes: 1, rate: 300, wallet: 100 } : { ok: true, allowed: true }));
+    assert.equal(await svc.authorize(leg({ dst: '22457450' })), 'ok');
+    await svc.end({ leg: 'L1', secs: '20' });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(db.rows.get('L1').status, 'ended');
+    assert.equal(db.rows.get('L1').tries, 1);
+    up = true;
+    await svc.retryPending();
+    assert.equal(db.rows.get('L1').status, 'charged');
+  });
+
+  it('numbers that are not SHSMS numbers are never sent to SHSMS', async () => {
+    const { svc, db, calls } = setup(() => ({ ok: true }));
+    assert.equal(await svc.authorize(leg({ did: '21009766' })), 'ok');
+    assert.equal(calls.length, 0);
+    assert.equal(db.rows.size, 0);
+  });
+
+  it('international numbers are refused without asking SHSMS', async () => {
+    const { svc, db, calls } = setup(() => ({ ok: true }));
+    assert.equal(await svc.authorize(leg({ dst: '00441234567890' })), 'block');
+    assert.equal(calls.length, 0);
+    assert.match(db.rows.get('L1').reason, /بین‌المللی/);
+  });
+
+  it('an unanswered divert leg is not reported', async () => {
+    const { svc, db, calls } = setup(p => p === 'authorize' ? { ok: true, billable: true, allowed: true } : { ok: true });
+    await svc.authorize(leg({ kind: 'divert' }));
+    await svc.end({ leg: 'L1', secs: '' });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(db.rows.get('L1').status, 'free');
+    assert.equal(calls.filter(c => c.path === 'charge').length, 0);
+  });
+});

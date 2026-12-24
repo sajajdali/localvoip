@@ -25,6 +25,7 @@ import { OpConnController } from './opconn';
 import { WebhookController, WebhookService } from './webhook';
 import { BackupController, BackupService } from './backups';
 import { RecordingRetentionService } from './recording-retention';
+import { CallBillingController, CallBillingHooksController, CallBillingService } from './call-billing';
 import { TenantsController, TenantsService } from './tenants';
 import { BillingController, BillingService } from './billing';
 import { CallEventsService } from './callevents';
@@ -33,7 +34,7 @@ import { LocalVoipController } from './booking-local-voip';
 import { ShsmsActivationController, ShsmsActivationService } from './shsms-activation';
 
 @Module({
-  controllers: [AuthController, PasswordResetController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController, ShsmsActivationController],
-  providers: [PrismaService, PasswordResetService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, RecordingRetentionService, BookingService, BillingService, TenantsService, ShsmsActivationService, CallEventsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
+  controllers: [AuthController, PasswordResetController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController, ShsmsActivationController, CallBillingHooksController, CallBillingController],
+  providers: [PrismaService, PasswordResetService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, RecordingRetentionService, CallBillingService, BookingService, BillingService, TenantsService, ShsmsActivationService, CallEventsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

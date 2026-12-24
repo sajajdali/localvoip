@@ -21,6 +21,7 @@ import { PrismaService } from './prisma.service';
 import { WebhookService, publicSurvey } from './webhook';
 import { referralsByCall } from './referrals';
 import { cleanFeatures, normalizeInboundDid, planLabel, tenantAccess } from './tenant-scope';
+import { CallBillingService } from './call-billing';
 import { assertTenantStorageRoom, callStorageBytes, DEFAULT_STORAGE_MB, storageSnapshot, tenantUsedBytes } from './tenant-storage';
 
 const run = promisify(execFile);
@@ -99,7 +100,7 @@ export class CallsService {
   /** userId → recent simulate-inbound timestamps */
   simHits = new Map<string, number[]>();
 
-  constructor(private db: PrismaService, private bus: Bus, private patients: PatientsService, private store: ConfigStore, private ai: AiService, private ast: AsteriskService, private hooks: WebhookService, private aiAgent: AiAgentService) {
+  constructor(private db: PrismaService, private bus: Bus, private patients: PatientsService, private store: ConfigStore, private ai: AiService, private ast: AsteriskService, private hooks: WebhookService, private aiAgent: AiAgentService, private billing: CallBillingService) {
     ast.on('ami', (m: any) => {
       // Operator did not pick up the originate: no channel reached the dialplan, so log it here.
       if (m.Event === 'OriginateResponse' && m.Response === 'Failure') {
@@ -134,6 +135,8 @@ export class CallsService {
     const SMS = new Map<string, { t: string; title: string; at: Date; by: string; dry: boolean }[]>();
     for (const m of await this.db.smsLog.findMany({ where: { ok: true, callKey: { in: rows.map(c => c.id.replace(/^C/, '')) } }, orderBy: { at: 'asc' } }))
       (SMS.get(m.callKey) || SMS.set(m.callKey, []).get(m.callKey)!).push({ t: m.templateId, title: m.title, at: m.at, by: m.userName, dry: m.dryRun });
+    // SHSMS billing: cost of outbound / diverted legs, and why a leg was refused
+    const BILL = await this.billing.forCalls(rows.map(c => c.id));
     const P = new Map(pats.map(p => [p.phone, p]));
     const U = new Map(users.map(u => [u.ext, u]));
     const F = new Map(follows.map(f => [f.callId, f.status]));
@@ -148,7 +151,7 @@ export class CallsService {
         id: c.id, date: c.date, time: c.time, name: p ? p.name : 'شماره ناشناس', phone: fmtPhone(c.phone), phoneRaw: c.phone,
         nid: p && p.nid ? p.nid : '—', surgery: surgeryText(p?.surgery), known: !!p, dir: c.dir, st: short ? 'missed' : c.st, short, op, queue: c.queue,
         dur: c.dur, wait: c.wait, hasRec: !!c.recPath, ai: listAi(c.ai), survey: publicSurvey(c.survey), aiConv: convBrief(c.aiConv), aiState: c.aiState, follow: c.st === 'voicemail' ? F.get(c.id) || 'new' : null,
-        wave: c.wave, callback: c.callback, summary: c.summary || '', rep: REP.get(c.id) || 0, ref: REF.get(c.id) || null, book: BOOK.get(c.id) || null, sms: SMS.get(c.id.replace(/^C/, '')) || [],
+        wave: c.wave, callback: c.callback, summary: c.summary || '', rep: REP.get(c.id) || 0, ref: REF.get(c.id) || null, book: BOOK.get(c.id) || null, sms: SMS.get(c.id.replace(/^C/, '')) || [], bill: BILL.get(c.id) || null,
       };
     });
   }

@@ -272,6 +272,9 @@
 <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:{{ row.status.fg }};white-space:nowrap">
 <span style="width:7px;height:7px;border-radius:50%;background:{{ row.status.fg }}">
 </span>{{ row.status.label }}</span>
+<sc-if value="{{ row.hasBill }}">
+<div title="{{ row.billTip }}" style="margin-top:5px;margin-right:4px;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:{{ row.billFg }};background:{{ row.billBg }};border-radius:999px;padding:2px 8px;white-space:nowrap">{{ row.billText }}</div>
+</sc-if>
 <sc-if value="{{ row.hasSms }}">
 <div title="{{ row.smsTip }}" style="margin-top:5px;margin-right:4px;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#0A5C5B;background:#EEF8F7;border-radius:999px;padding:2px 8px;white-space:nowrap">
 <svg width="11" height="11" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">

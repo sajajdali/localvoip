@@ -129,7 +129,7 @@ class LiveApp extends React.Component {
     this.sock.on('live', l => this.applyLive(l));
     this.sock.on('callpop', list => this.onCallPop(Array.isArray(list) ? list : []));
     this.sock.on('patient', x => { if (x && ((this.state.popCards || {})[x.phone] || this.state.fileKey === x.phone)) this.loadCard(x.phone); });
-    this.sock.on('calls', x => { this.reloadCalls(); if (x && x.id && x.id === this.state.cvId) { this.loadInsight(x.id); this.loadCallReports(x.id); } if (this.state.page === 'creports') this.loadCReports(); });
+    this.sock.on('calls', x => { this.reloadCalls(); clearTimeout(this.shsmsCallT); this.shsmsCallT = setTimeout(() => this.loadShsmsBalance(), 15e3); if (x && x.id && x.id === this.state.cvId) { this.loadInsight(x.id); this.loadCallReports(x.id); } if (this.state.page === 'creports') this.loadCReports(); });
     this.sock.on('workflow', w => this.applyRemote(w));
     this.sock.on('config', c => { if (c.by !== ME.id) this.applyRemote({ [c.key]: c.data }); });
     this.sock.on('cb', e => this.onCallback(e));
@@ -144,6 +144,9 @@ class LiveApp extends React.Component {
     this.sock.on('liveaudio:end', e => { if (e.reason) this.toast(e.reason); this.stopListen(true); });
     // a newer panel build on the server: offer to load it (the page itself never reloads on its own)
     this.verT = setInterval(() => this.checkVersion(), 120e3);
+    // SHSMS wallet behind this centre's numbers: red banner under 50,000 Toman, blocked when negative
+    this.loadShsmsBalance();
+    this.shsmsT = setInterval(() => this.loadShsmsBalance(), 120e3);
     // live timers on the live-calls page
     this.liveTick = setInterval(() => { if (this.state.page === 'live') this.forceUpdate(); }, 1000);
     window.addEventListener('beforeunload', this.flush);
@@ -165,6 +168,7 @@ class LiveApp extends React.Component {
     clearInterval(this.tick);
     clearInterval(this.liveTick);
     clearInterval(this.verT);
+    clearInterval(this.shsmsT);
     this.stopListen(true);
     clearInterval(this.callT);
     this.audio && this.audio.pause();
@@ -5476,6 +5480,49 @@ class LiveApp extends React.Component {
     );
   }
 
+  async loadShsmsBalance() {
+    try {
+      const r = await api('/call-billing/status');
+      this.setState({ shsmsBal: r });
+    } catch (e) { /* not critical: the next tick retries */ }
+  }
+
+  /** SHSMS charge: red when under the low threshold (50,000 Toman); outbound and diverts stop when negative. */
+  renderShsmsBalanceBanner() {
+    const st = this.state.shsmsBal;
+    if (!st || !Array.isArray(st.tenants)) return null;
+    const low = st.tenants.filter(t => t.low || t.negative);
+    if (!low.length) return null;
+    const money = n => Math.round(Number(n) || 0).toLocaleString('fa-IR') + ' تومان';
+    const threshold = money(st.lowThreshold || 50000);
+    const negative = low.some(t => t.negative);
+    let text;
+    if (ME.tenantId) {
+      const t = low[0];
+      text = t.negative
+        ? `شارژ پنل shsms منفی است (${money(t.wallet)}): تماس‌های خروجی و دایورت به موبایل برقرار نمی‌شوند تا پنل shsms را شارژ کنید. تماس‌های ورودی به داخلی‌ها برقرار است.`
+        : `شارژ پنل shsms کم است: ${money(t.wallet)} (کمتر از ${threshold}). اگر شارژ منفی شود، تماس خروجی و دایورت قطع می‌شود.`;
+    } else {
+      const names = low.map(t => `${t.tenant || 'مستأجر'} (${money(t.wallet)}${t.negative ? '؛ تماس خروجی و دایورت قطع است' : ''})`).join('، ');
+      text = `شارژ پنل shsms زیر ${threshold}: ${names}`;
+    }
+    return (
+      <div dir="rtl" style={{
+        position: 'sticky', top: ME.impersonating ? 48 : 0, zIndex: 74,
+        background: negative ? 'linear-gradient(90deg,#7F1D1D,#B42318)' : 'linear-gradient(90deg,#B42318,#D92D20)',
+        color: '#fff', padding: '11px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+        boxShadow: '0 10px 24px -16px rgba(0,0,0,.55)', fontFamily: "'IRANSansX',Tahoma,sans-serif",
+      }}>
+        <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.8 }}>{text}</div>
+        {ME.tenantId ? (
+          <a href="https://shsms.ir/panel/wallet/recharge" target="_blank" rel="noopener noreferrer" style={{ background: '#fff', color: '#7F1D1D', padding: '8px 14px', borderRadius: 10, fontWeight: 800, fontSize: 13, textDecoration: 'none' }}>
+            شارژ پنل shsms
+          </a>
+        ) : null}
+      </div>
+    );
+  }
+
   renderImpersonationBar() {
     if (!ME.impersonating) return null;
     const name = ME.impersonateTenantName || (this.tenantInfo && this.tenantInfo.name) || 'مستأجر';
@@ -5505,6 +5552,7 @@ class LiveApp extends React.Component {
       <>
         {this.renderImpersonationBar()}
         {this.renderStorageWarnBanner()}
+        {this.renderShsmsBalanceBanner()}
         {body}
         {this.renderShsmsActModal()}
         {this.renderDidDelModal()}
@@ -6009,7 +6057,7 @@ export default class App extends LiveApp {
  }
  renderVals(){
   const s=this.state,C=this.calls,showAi=this.props.showAiColumn??true,ps=this.props.rowsPerPage??12;
-  const R=c=>{const cur=s.pid===c.id||s.recPlay===c.id,pl=(s.pid===c.id&&!s.paused)||s.recPlay===c.id;return {...c,openFile:()=>this.openFile(c),openCall:()=>this.openCall(c),isPlaying:pl,notPlaying:!pl,onPlay:()=>this.play(c.id),playBg:cur?'#8DC63F':'#eef5e3',playFg:cur?'#1f2021':'#3d6a0c',rowBg:cur?'#f7fbf1':'transparent',canDel:CAN('calls','delete'),onDel:()=>this.askDelete([c],'یک تماس'),hasRep:c.rep>0,repText:(c.rep||0).toLocaleString('fa-IR')+' گزارش',canRep:CAN('calls','edit'),canRefer:CAN('refer','add'),onRefer:()=>this.askRefer(c),hasRef:!!c.ref,noRef:!c.ref,refOpen:!!(c.ref&&c.ref.status==='open'),refDone:!!(c.ref&&c.ref.status==='done'),refText:c.ref?(c.ref.status==='open'?'داخلی '+Number(c.ref.ext).toLocaleString('fa-IR').replace(/٬/g,''):'انجام شد'):'',refTip:c.ref?c.ref.topic+' · '+c.ref.name:'',onRefOpen:()=>c.ref&&this.openRef(c.ref.id),hasSms:(c.sms||[]).length>0,smsText:(c.sms||[]).length.toLocaleString('fa-IR')+' پیامک',smsTip:(c.sms||[]).map(x=>x.title).join('، '),onRep:()=>this.setState({cvId:c.id,crForm:{callId:c.id,editId:null,cat:'',outcome:'',text:'',fu:''}})}};
+  const R=c=>{const cur=s.pid===c.id||s.recPlay===c.id,pl=(s.pid===c.id&&!s.paused)||s.recPlay===c.id;return {...c,openFile:()=>this.openFile(c),openCall:()=>this.openCall(c),isPlaying:pl,notPlaying:!pl,onPlay:()=>this.play(c.id),playBg:cur?'#8DC63F':'#eef5e3',playFg:cur?'#1f2021':'#3d6a0c',rowBg:cur?'#f7fbf1':'transparent',canDel:CAN('calls','delete'),onDel:()=>this.askDelete([c],'یک تماس'),hasRep:c.rep>0,repText:(c.rep||0).toLocaleString('fa-IR')+' گزارش',canRep:CAN('calls','edit'),canRefer:CAN('refer','add'),onRefer:()=>this.askRefer(c),hasRef:!!c.ref,noRef:!c.ref,refOpen:!!(c.ref&&c.ref.status==='open'),refDone:!!(c.ref&&c.ref.status==='done'),refText:c.ref?(c.ref.status==='open'?'داخلی '+Number(c.ref.ext).toLocaleString('fa-IR').replace(/٬/g,''):'انجام شد'):'',refTip:c.ref?c.ref.topic+' · '+c.ref.name:'',onRefOpen:()=>c.ref&&this.openRef(c.ref.id),hasBill:!!(c.bill&&(c.bill.blocked||c.bill.cost>0)),billBlocked:!!(c.bill&&c.bill.blocked),billText:c.bill?(c.bill.blocked?'قطع: شارژ shsms':'هزینه '+c.bill.cost.toLocaleString('fa-IR')+' تومان'):'',billTip:c.bill?(c.bill.reason||(c.bill.minutes.toLocaleString('fa-IR')+' دقیقه، از شارژ shsms کسر شد')):'',billBg:c.bill&&c.bill.blocked?'#fdeceb':'#F3F0FA',billFg:c.bill&&c.bill.blocked?'#b42318':'#5B3E96',hasSms:(c.sms||[]).length>0,smsText:(c.sms||[]).length.toLocaleString('fa-IR')+' پیامک',smsTip:(c.sms||[]).map(x=>x.title).join('، '),onRep:()=>this.setState({cvId:c.id,crForm:{callId:c.id,editId:null,cat:'',outcome:'',text:'',fu:''}})}};
   const fol=c=>s.follow[c.id]||c.follow;
   const vms=C.filter(c=>c.st==='voicemail'&&this.deptOk(c,s));const AI=C.filter(c=>c.ai&&!c.ai.pending);
   // Mega-menu nav (AppView dropdowns): voipMenu / repMenu / aiMenu must be set for تنظیمات، گزارش‌ها، هوش مصنوعی to open.
