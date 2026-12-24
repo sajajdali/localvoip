@@ -1,8 +1,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generate } from '../asterisk/generator';
-import { CallBillingService, blockReason, destType, normalizeDest, shsmsNumber } from '../call-billing';
-import { env } from '../env';
+import { CallBillingService, blockReason, destType, normalizeDest } from '../call-billing';
 
 const cfg = () => ({
   exts: [{ n: '201', name: 'T', sip: 'tnab_201', secret: 'x', tenantId: 'tnab' }],
@@ -30,12 +29,6 @@ describe('SHSMS call billing — destinations', () => {
     assert.equal(destType('00441234567890'), 'international');
     assert.equal(destType('115'), 'emergency');
     assert.equal(normalizeDest('00989121234567'), '09121234567');
-  });
-
-  it('only 31985xxx numbers are SHSMS numbers', () => {
-    assert.equal(shsmsNumber('31985985'), '31985985');
-    assert.equal(shsmsNumber('02131985985'), '31985985');
-    assert.equal(shsmsNumber('21009766'), '');
   });
 
   it('says exactly why a leg was refused', () => {
@@ -73,10 +66,12 @@ describe('SHSMS call billing — dialplan', () => {
 });
 
 /** In-memory CallCharge table, enough for the service. */
-function fakeDb() {
+function fakeDb(key: string | null) {
   const rows = new Map<string, any>();
   return {
     rows,
+    // the tenant's SHSMS key lives in its «sms» settings, as for SMS and AI
+    tenantConfig: { findUnique: async ({ where }: any) => (where.tenantId_key.key === 'sms' && key ? { data: { token: key } } : null) },
     callCharge: {
       upsert: async ({ where, create }: any) => { if (!rows.has(where.leg)) rows.set(where.leg, { tries: 0, billsec: 0, cost: 0, minutes: 0, rate: 0, createdAt: new Date(), ...create }); return rows.get(where.leg); },
       findUnique: async ({ where }: any) => rows.get(where.leg) || null,
@@ -94,22 +89,19 @@ function fakeDb() {
 
 describe('SHSMS call billing — service', () => {
   const realFetch = globalThis.fetch;
-  const saved = { base: env.shsmsVoipBaseUrl, secret: env.voipActivationSecret };
-  afterEach(() => { globalThis.fetch = realFetch; (env as any).shsmsVoipBaseUrl = saved.base; (env as any).voipActivationSecret = saved.secret; });
+  afterEach(() => { globalThis.fetch = realFetch; });
 
-  const setup = (answer: (path: string, body: any) => any) => {
-    (env as any).shsmsVoipBaseUrl = 'https://shsms.test';
-    (env as any).voipActivationSecret = 'secret';
-    const calls: { path: string; body: any }[] = [];
+  const setup = (answer: (path: string, body: any) => any, key: string | null = 'shsms_TENANT.key') => {
+    const calls: { path: string; body: any; url: string; key: string }[] = [];
     globalThis.fetch = (async (url: string, init: any) => {
       const path = String(url).split('/').pop()!;
-      const body = JSON.parse(init.body);
-      calls.push({ path, body });
+      const body = init.body ? JSON.parse(init.body) : null;
+      calls.push({ path, body, url: String(url), key: init.headers['X-API-Key'] });
       const r = answer(path, body);
       if (r instanceof Error) throw r;
       return { ok: true, status: 200, json: async () => r } as any;
     }) as any;
-    const db = fakeDb();
+    const db = fakeDb(key);
     return { svc: new CallBillingService(db), db, calls };
   };
   const leg = (over: Record<string, string> = {}) => ({ leg: 'L1', call: '1700000000.1', chan: '1700000000.1', did: '31985985', dst: '09121234567', kind: 'out', tenant: 'tnab', ...over });
@@ -136,6 +128,8 @@ describe('SHSMS call billing — service', () => {
     assert.equal(r.walletAfter, 7200);
     const charge = calls.find(c => c.path === 'charge')!;
     assert.deepEqual([charge.body.external_id, charge.body.number, charge.body.billsec, charge.body.kind, charge.body.tenant], ['L1', '31985985', 61, 'outbound', 'بهتن ۲۴']);
+    // only the tenant's own SHSMS key, on the SHSMS account API
+    assert.ok(calls.every(c => c.key === 'shsms_TENANT.key' && c.url.startsWith('https://shsms.ir/api/v1/calls/')));
   });
 
   it('SHSMS down: the call goes ahead and the charge is retried', async () => {
@@ -151,11 +145,17 @@ describe('SHSMS call billing — service', () => {
     assert.equal(db.rows.get('L1').status, 'charged');
   });
 
-  it('numbers that are not SHSMS numbers are never sent to SHSMS', async () => {
-    const { svc, db, calls } = setup(() => ({ ok: true }));
-    assert.equal(await svc.authorize(leg({ did: '21009766' })), 'ok');
+  it('a tenant without an SHSMS key is not billed', async () => {
+    const { svc, db, calls } = setup(() => ({ ok: true }), null);
+    assert.equal(await svc.authorize(leg()), 'ok');
     assert.equal(calls.length, 0);
     assert.equal(db.rows.size, 0);
+  });
+
+  it('the banner reads the wallet with the tenant key', async () => {
+    const { svc, calls } = setup(() => ({ ok: true, wallet: 30000, low: true, negative: false, low_threshold: 50000 }));
+    assert.deepEqual(await svc.balance('tnab'), { wallet: 30000, low: true, negative: false });
+    assert.equal(calls[0].path, 'balance');
   });
 
   it('international numbers are refused without asking SHSMS', async () => {

@@ -1,11 +1,12 @@
 /**
  * Call billing through SHSMS (shsms.ir): outbound calls and calls diverted to an outside number
- * are charged per started minute to the SHSMS account that owns the number shown to the other
- * side (a 31985xxx number activated from SHSMS). Rates live in SHSMS (admin → call numbers).
+ * are charged per started minute to the tenant's own SHSMS account, identified only by the tenant's
+ * SHSMS key (the same key its SMS and AI use). A tenant without a key is not billed.
+ * Rates live in SHSMS (admin → call numbers).
  *
  *   dialplan, before every outside leg  → POST /hooks/billauth  → "ok" | "block"
  *   dialplan, when that leg hangs up     → POST /hooks/billend   (answered seconds)
- *   this service                         → SHSMS /api/v1/voip/calls/{authorize,charge,balances}
+ *   this service (X-API-Key: tenant key) → SHSMS /api/v1/calls/{authorize,charge,balance}
  *
  * A negative SHSMS wallet refuses new outbound and diverted calls; calls into the centre that reach
  * an extension are never refused. When SHSMS cannot be reached the call goes ahead and its charge
@@ -16,8 +17,9 @@ import type { Request } from 'express';
 import { CurrentUser, Me, Public } from './auth';
 import { env } from './env';
 import { PrismaService } from './prisma.service';
+import { SHSMS_PROD_BASE } from './shsms';
+import { readShsmsAccountKey } from './shsms-account';
 
-export const SHSMS_PREFIX = '31985';
 export const LOW_BALANCE_DEFAULT = 50_000;
 const EMERGENCY = ['110', '112', '115', '125'];
 
@@ -47,13 +49,6 @@ export function destType(raw: unknown): DestType {
 
 export const DEST_LABEL: Record<string, string> = { tehran: 'ثابت تهران', mobile: 'موبایل', other: 'سایر مقصدها', international: 'بین‌المللی', emergency: 'اورژانسی' };
 
-/** The 8-digit SHSMS number behind a DID, or '' when the DID is not an SHSMS number. */
-export function shsmsNumber(did: unknown): string {
-  let d = String(did ?? '').replace(/\D+/g, '');
-  if (d.length > 8) d = d.slice(-8);
-  return d.length === 8 && d.startsWith(SHSMS_PREFIX) ? d : '';
-}
-
 export const faNum = (n: number) => Math.round(n).toLocaleString('fa-IR');
 
 /** Why a leg was refused, as the panel shows it. */
@@ -67,15 +62,16 @@ export function blockReason(kind: string, dest: string, r: { reason?: string | n
   return `${what} برقرار نشد: ${r.message || 'شارژ shsms کافی نیست'}`;
 }
 
-type Authorized = { ok?: boolean; billable?: boolean; allowed?: boolean; reason?: string | null; message?: string | null; wallet?: number | null; low?: boolean; negative?: boolean; low_threshold?: number };
-type Balance = { number: string; known: boolean; wallet?: number; low?: boolean; negative?: boolean; owner?: string };
+type Authorized = { ok?: boolean; allowed?: boolean; reason?: string | null; message?: string | null; wallet?: number | null; low?: boolean; negative?: boolean; low_threshold?: number };
+type Balance = { wallet: number; low: boolean; negative: boolean; low_threshold?: number };
 
 @Injectable()
 export class CallBillingService implements OnModuleInit {
   private log = new Logger('CallBilling');
-  /** authorize answers per number+destination type, kept briefly so a burst of legs makes one request */
+  /** authorize answers per tenant+destination type, kept briefly so a burst of legs makes one request */
   private authCache = new Map<string, { at: number; v: Authorized }>();
   private balCache = new Map<string, { at: number; v: Balance }>();
+  private keyCache = new Map<string, { at: number; key: string }>();
   private lowThreshold = LOW_BALANCE_DEFAULT;
   private busy = false;
 
@@ -86,18 +82,32 @@ export class CallBillingService implements OnModuleInit {
     setInterval(() => this.retryPending().catch(e => this.log.warn('retry: ' + (e as Error).message)), 60_000).unref();
   }
 
-  get configured() { return !!(env.shsmsVoipBaseUrl && env.voipActivationSecret); }
+  /** The tenant's own SHSMS key — the same one its SMS and AI use. No key: the tenant is not billed. */
+  private async keyFor(tenantId: string | null | undefined): Promise<string> {
+    if (!tenantId) return '';
+    const hit = this.keyCache.get(tenantId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.key;
+    const key = await readShsmsAccountKey(this.db, tenantId).catch(() => '');
+    this.keyCache.set(tenantId, { at: Date.now(), key });
+    return key;
+  }
 
-  private async shsms<T>(path: string, body: any, timeoutMs: number): Promise<T> {
-    const r = await fetch(env.shsmsVoipBaseUrl + '/api/v1/voip/calls/' + path, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + env.voipActivationSecret, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(body),
+  private async shsms<T>(key: string, method: 'GET' | 'POST', path: string, body: any, timeoutMs: number): Promise<T> {
+    const r = await fetch(SHSMS_PROD_BASE + '/api/v1/calls/' + path, {
+      method,
+      headers: { 'X-API-Key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
+      ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const j = await r.json().catch(() => null) as any;
     if (!r.ok || !j || j.ok === false) throw new Error(`shsms ${path} http ${r.status}${j?.message ? ': ' + j.message : ''}`);
     return j as T;
+  }
+
+  private remember(tenantId: string, b: Partial<Balance> & { wallet?: number | null }) {
+    if (typeof b.wallet !== 'number') return;
+    if (typeof b.low_threshold === 'number') this.lowThreshold = b.low_threshold;
+    this.balCache.set(tenantId, { at: Date.now(), v: { wallet: b.wallet, low: !!b.low, negative: !!b.negative } });
   }
 
   /** Before an outside leg: may it connect? Records the leg either way. Returns 'ok' or 'block'. */
@@ -107,39 +117,37 @@ export class CallBillingService implements OnModuleInit {
     const dest = normalizeDest(q.dst);
     const type = destType(dest);
     const tenantId = String(q.tenant || '').replace(/[^A-Za-z0-9_-]/g, '') || null;
-    const did = String(q.did || '').replace(/\D+/g, '');
-    const number = shsmsNumber(did);
+    const did = String(q.did || '').replace(/\D+/g, '').slice(-12);
     const base = {
-      leg, kind, dest, destType: type, did: number || did, tenantId,
+      leg, kind, dest, destType: type, did, tenantId,
       callId: q.call ? 'C' + String(q.call).replace(/[^0-9.]/g, '') : null,
       chanCallId: q.chan ? 'C' + String(q.chan).replace(/[^0-9.]/g, '') : null,
     };
-    if (!leg) return 'ok';
+    if (!leg || !tenantId) return 'ok';
 
-    // international is refused for every tenant number; everything else only matters for SHSMS numbers
-    if (type === 'international' && tenantId) {
+    // international is refused for every tenant
+    if (type === 'international') {
       await this.save({ ...base, status: 'blocked', reason: blockReason(kind, dest, { reason: 'international' }) });
       return 'block';
     }
-    if (!number || !this.configured || !tenantId) return 'ok';
+    const key = await this.keyFor(tenantId);
+    if (!key) return 'ok';
 
-    const key = number + '|' + type;
-    const hit = this.authCache.get(key);
+    const ck = tenantId + '|' + type;
+    const hit = this.authCache.get(ck);
     let a: Authorized | null = hit && Date.now() - hit.at < 10_000 ? hit.v : null;
     if (!a) {
       try {
-        a = await this.shsms<Authorized>('authorize', { number, dest }, 2500);
-        this.authCache.set(key, { at: Date.now(), v: a });
-        if (typeof a.low_threshold === 'number') this.lowThreshold = a.low_threshold;
-        if (typeof a.wallet === 'number') this.balCache.set(number, { at: Date.now(), v: { number, known: true, wallet: a.wallet, low: !!a.low, negative: !!a.negative } });
+        a = await this.shsms<Authorized>(key, 'POST', 'authorize', { dest, number: did || undefined }, 2500);
+        this.authCache.set(ck, { at: Date.now(), v: a });
+        this.remember(tenantId, a as any);
       } catch (e) {
         // billing down: let the call through and charge it later
-        this.log.warn(`authorize ${number} → ${dest}: ${(e as Error).message}; allowing`);
+        this.log.warn(`authorize ${tenantId} → ${dest}: ${(e as Error).message}; allowing`);
         await this.save({ ...base, status: 'open', error: 'authorize: ' + (e as Error).message });
         return 'ok';
       }
     }
-    if (a.billable === false) return 'ok';
     if (a.allowed === false) {
       await this.save({ ...base, status: 'blocked', reason: blockReason(kind, dest, a) });
       return 'block';
@@ -169,27 +177,29 @@ export class CallBillingService implements OnModuleInit {
   async charge(leg: string) {
     const row = await this.db.callCharge.findUnique({ where: { leg } });
     if (!row || row.status !== 'ended') return;
+    const key = await this.keyFor(row.tenantId);
+    if (!key) {
+      // the tenant removed its key: there is no account to charge
+      await this.db.callCharge.update({ where: { leg }, data: { status: 'free', error: 'no shsms key' } });
+      return;
+    }
     const tenant = row.tenantId ? await this.db.tenant.findUnique({ where: { id: row.tenantId }, select: { name: true } }).catch(() => null) : null;
     try {
-      const r = await this.shsms<any>('charge', {
-        external_id: row.leg, number: row.did, dest: row.dest, kind: row.kind === 'divert' ? 'divert' : 'outbound',
+      const r = await this.shsms<any>(key, 'POST', 'charge', {
+        external_id: row.leg, number: row.did || undefined, dest: row.dest, kind: row.kind === 'divert' ? 'divert' : 'outbound',
         billsec: row.billsec, started_at: String(Math.floor(((row.endedAt || row.createdAt).getTime()) / 1000) - row.billsec), tenant: tenant?.name || undefined,
       }, 10_000);
-      if (r.billable === false) {
-        await this.db.callCharge.update({ where: { leg }, data: { status: 'free', error: null } });
-        return;
-      }
       await this.db.callCharge.update({
         where: { leg },
         data: { status: 'charged', cost: +r.cost || 0, minutes: +r.minutes || 0, rate: +r.rate || 0, walletAfter: typeof r.wallet === 'number' ? r.wallet : null, error: null, tries: { increment: 1 } },
       });
-      if (typeof r.wallet === 'number') {
-        this.balCache.set(row.did, { at: Date.now(), v: { number: row.did, known: true, wallet: r.wallet, low: !!r.low, negative: !!r.negative } });
-        for (const k of [...this.authCache.keys()]) if (k.startsWith(row.did + '|')) this.authCache.delete(k);
+      if (row.tenantId) {
+        this.remember(row.tenantId, r);
+        for (const k of [...this.authCache.keys()]) if (k.startsWith(row.tenantId + '|')) this.authCache.delete(k);
       }
     } catch (e) {
       const msg = (e as Error).message;
-      // SHSMS down or not updated yet: keep retrying for a week; a request SHSMS rejects as invalid never succeeds
+      // SHSMS down: keep retrying for a week; a request SHSMS rejects (bad key, invalid) never succeeds as is
       const giveUp = / http 422/.test(msg) || Date.now() - row.createdAt.getTime() > 7 * 86400_000;
       await this.db.callCharge.update({ where: { leg }, data: { tries: row.tries + 1, error: msg.slice(0, 300), ...(giveUp ? { status: 'failed' } : {}) } });
     }
@@ -197,7 +207,7 @@ export class CallBillingService implements OnModuleInit {
 
   /** Every minute: charges SHSMS did not take yet, and legs whose end was never reported. */
   async retryPending() {
-    if (this.busy || !this.configured) return;
+    if (this.busy) return;
     this.busy = true;
     try {
       // a leg still «open» after 6 h lost its hang-up report (API restart, crash): nothing to bill
@@ -210,47 +220,34 @@ export class CallBillingService implements OnModuleInit {
     }
   }
 
-  /** SHSMS wallet behind the given numbers (cached for a minute). */
-  async balances(numbers: string[]): Promise<Balance[]> {
-    const want = [...new Set(numbers.map(shsmsNumber).filter(Boolean))];
-    const fresh = (n: string) => { const c = this.balCache.get(n); return c && Date.now() - c.at < 60_000 ? c.v : null; };
-    const missing = want.filter(n => !fresh(n));
-    if (missing.length && this.configured) {
-      try {
-        const r = await this.shsms<{ balances: Balance[] }>('balances', { numbers: missing }, 5000);
-        for (const b of r.balances || []) {
-          const n = shsmsNumber(b.number);
-          if (n) this.balCache.set(n, { at: Date.now(), v: { ...b, number: n } });
-        }
-      } catch (e) {
-        this.log.warn('balances: ' + (e as Error).message);
-      }
+  /** SHSMS wallet of one tenant's account (cached for a minute); null when it has no key or SHSMS does not answer. */
+  async balance(tenantId: string): Promise<Balance | null> {
+    const c = this.balCache.get(tenantId);
+    if (c && Date.now() - c.at < 60_000) return c.v;
+    const key = await this.keyFor(tenantId);
+    if (!key) return null;
+    try {
+      const b = await this.shsms<Balance>(key, 'GET', 'balance', null, 5000);
+      this.remember(tenantId, b);
+      return this.balCache.get(tenantId)!.v;
+    } catch (e) {
+      this.log.warn(`balance ${tenantId}: ${(e as Error).message}`);
+      return c ? c.v : null;
     }
-    return want.map(n => fresh(n) || this.balCache.get(n)?.v).filter((b): b is Balance => !!b && b.known);
   }
 
-  /** The panel's view: SHSMS balance per tenant (only tenants with SHSMS numbers). */
+  /** The panel's view: SHSMS balance per tenant (tenants that entered their SHSMS key). */
   async status(me: Me) {
-    const asg = await this.db.didAssignment.findMany({
-      where: me.tenantId ? { tenantId: me.tenantId } : {},
-      select: { did: true, tenantId: true, tenant: { select: { name: true } } },
-    });
-    const own = asg.filter(a => shsmsNumber(a.did));
-    const bal = await this.balances(own.map(a => a.did));
-    const byNum = new Map(bal.map(b => [b.number, b]));
-    const tenants = new Map<string, { tenantId: string; tenant: string; numbers: { did: string; wallet: number; owner: string }[]; wallet: number | null; low: boolean; negative: boolean }>();
-    for (const a of own) {
-      const b = byNum.get(shsmsNumber(a.did));
-      if (!b || typeof b.wallet !== 'number') continue;
-      const t = tenants.get(a.tenantId) || { tenantId: a.tenantId, tenant: a.tenant?.name || '', numbers: [], wallet: null, low: false, negative: false };
-      t.numbers.push({ did: a.did, wallet: b.wallet, owner: b.owner || '' });
-      t.wallet = t.wallet === null ? b.wallet : Math.min(t.wallet, b.wallet);
-      t.low = t.low || !!b.low;
-      t.negative = t.negative || !!b.negative;
-      tenants.set(a.tenantId, t);
+    const tenants = me.tenantId
+      ? await this.db.tenant.findMany({ where: { id: me.tenantId }, select: { id: true, name: true } })
+      : await this.db.tenant.findMany({ where: { active: true }, select: { id: true, name: true } });
+    const list: { tenantId: string; tenant: string; wallet: number; low: boolean; negative: boolean }[] = [];
+    for (const t of tenants) {
+      const b = await this.balance(t.id);
+      if (b) list.push({ tenantId: t.id, tenant: t.name, wallet: b.wallet, low: b.low, negative: b.negative });
     }
-    const list = [...tenants.values()].sort((x, y) => (x.wallet ?? 0) - (y.wallet ?? 0));
-    return { configured: this.configured, lowThreshold: this.lowThreshold, tenants: list };
+    list.sort((x, y) => x.wallet - y.wallet);
+    return { lowThreshold: this.lowThreshold, tenants: list };
   }
 
   /** Billing lines of the given calls, for the call list: cost, and why a leg was refused. */
