@@ -6,6 +6,7 @@
 //   track         main-menu key 3 (tracking_appointment): national code + tracking code, time read back, cancel
 //   remind        reminder call the day before (call_fire): 1 confirms, 5 cancels
 //   cancelnotice  call telling the patient an appointment was cancelled (call_fire_cancel)
+import { tenantWhere, View, ViewScope } from './view-scope';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response as ExpressResponse } from 'express';
 import { randomBytes } from 'crypto';
@@ -1636,11 +1637,10 @@ export class BookingCallsController {
 
   /** List + daily numbers for a Jalali range (default: the last 30 days). */
   @Get()
-  async list(@Query('from') from?: string, @Query('to') to?: string, @CurrentUser() me?: Me) {
+  async list(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @View() view: ViewScope) {
     const ok = (x?: string) => /^\d{4}\/\d{2}\/\d{2}$/.test(x || '');
     const f = ok(from) ? from! : jAddDays(-29), t = ok(to) ? to! : todayJ();
-    const where: any = { at: { gte: new Date(jalaliToDate(f).getTime() - 864e5), lte: new Date(jalaliToDate(t).getTime() + 2 * 864e5) } };
-    if (me?.tenantId) where.tenantId = me.tenantId;
+    const where: any = { at: { gte: new Date(jalaliToDate(f).getTime() - 864e5), lte: new Date(jalaliToDate(t).getTime() + 2 * 864e5) }, ...tenantWhere(view) };
     const rows = (await this.db.bookingLog.findMany({
       where, orderBy: { at: 'desc' }, take: 5000,
     })).filter(r => { const d = jalaliDate(r.at); return d >= f && d <= t; });
@@ -1741,11 +1741,11 @@ const RESULT_FA: Record<string, string> = {
 };
 const KIND_FA: Record<string, string> = { book: 'ثبت نوبت', mata: 'لینک ماتا', follow: 'پیگیری با کد', remind: 'تماس یادآوری', cancelnotice: 'اطلاع لغو', none: 'نوبت‌دهی' };
 
-async function rangeRows(db: PrismaService, from?: string, to?: string) {
+async function rangeRows(db: PrismaService, from: string | undefined, to: string | undefined, view: ViewScope) {
   const ok = (x?: string) => /^\d{4}\/\d{2}\/\d{2}$/.test(x || '');
   const f = ok(from) ? from! : jAddDays(-29), t = ok(to) ? to! : todayJ();
   const rows = (await db.bookingLog.findMany({
-    where: { at: { gte: new Date(jalaliToDate(f).getTime() - 864e5), lte: new Date(jalaliToDate(t).getTime() + 2 * 864e5) } }, orderBy: { at: 'asc' }, take: 50000,
+    where: { at: { gte: new Date(jalaliToDate(f).getTime() - 864e5), lte: new Date(jalaliToDate(t).getTime() + 2 * 864e5) }, ...tenantWhere(view) }, orderBy: { at: 'asc' }, take: 50000,
   })).filter(r => { const d = jalaliDate(r.at); return d >= f && d <= t; });
   return { f, t, rows };
 }
@@ -1757,8 +1757,8 @@ export class BookingReportController {
   constructor(private db: PrismaService) {}
 
   @Get()
-  async report(@Query('from') from?: string, @Query('to') to?: string) {
-    const { f, t, rows } = await rangeRows(this.db, from, to);
+  async report(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @View() view: ViewScope) {
+    const { f, t, rows } = await rangeRows(this.db, from, to, view);
     const tz = (d: Date) => { const x = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(d); return { h: +x.find(p => p.type === 'hour')!.value % 24, wd: x.find(p => p.type === 'weekday')!.value }; };
     const WD = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     const book = rows.filter(r => r.kind === 'book'), inb = rows.filter(r => BOOKING_KINDS.includes(r.kind));
@@ -1821,8 +1821,8 @@ export class BookingReportController {
 
   /** Every call of the range as a styled Excel sheet (with the stage it stopped at and the survey text). */
   @Get('export')
-  async export(@Res() res: ExpressResponse, @Query('from') from?: string, @Query('to') to?: string) {
-    const { f, t, rows } = await rangeRows(this.db, from, to);
+  async export(@Res() res: ExpressResponse, @View() view: ViewScope, @Query('from') from?: string, @Query('to') to?: string) {
+    const { f, t, rows } = await rangeRows(this.db, from, to, view);
     const keys = [...new Set(rows.map(r => normalizeMobile(r.caller || r.mobile || '') || r.caller || '').filter(Boolean))];
     const pats = keys.length ? await this.db.patient.findMany({ where: { phone: { in: keys } }, select: { phone: true, name: true } }) : [];
     const P = new Map(pats.map(p => [p.phone, p.name]));
@@ -1856,8 +1856,8 @@ export class BookingSurveysController {
   constructor(private db: PrismaService, private booking: BookingService) {}
 
   @Get()
-  async list(@Query('from') from?: string, @Query('to') to?: string) {
-    const { f, t, rows } = await rangeRows(this.db, from, to);
+  async list(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @View() view: ViewScope) {
+    const { f, t, rows } = await rangeRows(this.db, from, to, view);
     const sv = rows.filter(r => r.survey).reverse();
     const keys = [...new Set(sv.map(r => normalizeMobile(r.caller || r.mobile || '') || '').filter(Boolean))];
     const pats = keys.length ? await this.db.patient.findMany({ where: { phone: { in: keys } }, select: { phone: true, name: true } }) : [];

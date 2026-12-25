@@ -1,4 +1,5 @@
 // Calls: bootstrap payload, call list, click-to-call, dialplan hooks, follow-up workflow, recordings.
+import { callWhere, View, ViewScope, viewScopeOf } from './view-scope';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, NotFoundException, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { execFile } from 'child_process';
 import type { Request, Response } from 'express';
@@ -116,7 +117,8 @@ export class CallsService {
 
   async list(from = jAddDays(-120), scope?: any) {
     let where: any = { date: { gte: from } };
-    if (scope && scope.tenantId) {
+    if (scope && scope.where) where = { AND: [where, scope.where] };
+    else if (scope && scope.tenantId) {
       const or: any[] = [{ tenantId: scope.tenantId }];
       if (scope.dids && scope.dids.length) or.push({ did: { in: scope.dids } });
       where = { AND: [where, { OR: or }] };
@@ -279,10 +281,9 @@ export class CallsService {
 export class CallsController {
   constructor(private calls: CallsService, private db: PrismaService, private store: ConfigStore, private ast: AsteriskService, private bus: Bus) {}
 
-  private async tenantScope(me?: Me | null) {
-    if (!me?.tenantId) return undefined;
-    const dids = (await this.db.didAssignment.findMany({ where: { tenantId: me.tenantId }, select: { did: true } })).map(d => d.did);
-    return { tenantId: me.tenantId, dids };
+  /** Calls the list may show: the tenant's own, or for the platform admin its own trunks' calls or the picked tenant's. */
+  private async tenantScope(me?: Me | null, v?: ViewScope) {
+    return { where: await callWhere(this.db, v || viewScopeOf(me, '')) };
   }
 
   /** Tenant users may only touch calls tagged with their tenantId or one of their DIDs. */
@@ -304,7 +305,7 @@ export class CallsController {
 
   @AllowPaywall()
   @Get('bootstrap')
-  async bootstrap(@CurrentUser() me: Me) {
+  async bootstrap(@CurrentUser() me: Me, @View() view: ViewScope) {
     // Locked tenants get a minimal payload so the UI can show the paywall without loading panel data
     if (me.tenantId) {
       const t = await this.db.tenant.findUnique({ where: { id: me.tenantId } });
@@ -328,7 +329,7 @@ export class CallsController {
         }
       }
     }
-    const scope = await this.tenantScope(me);
+    const scope = await this.tenantScope(me, view);
     const userWhere: any = { active: true };
     if (me.tenantId) userWhere.tenantId = me.tenantId;
     const [config, workflow, calls, users, mine] = await Promise.all([
@@ -358,8 +359,8 @@ export class CallsController {
   }
 
   @Get('calls')
-  async list(@Query('from') from?: string, @CurrentUser() me?: Me) {
-    const scope = await this.tenantScope(me);
+  async list(@Query('from') from: string | undefined, @CurrentUser() me: Me, @View() view: ViewScope) {
+    const scope = await this.tenantScope(me, view);
     return { calls: await this.calls.list(from && /^\d{4}\/\d{2}\/\d{2}$/.test(from) ? from : undefined, scope) };
   }
 
@@ -594,10 +595,10 @@ export class CallsController {
 
   /** Excel export of calls. kind = "missed": unanswered-calls report; otherwise the filtered list. Real data only. */
   @Post('calls/export')
-  async export(@Body() b: { ids: string[]; title?: string; from?: string; to?: string; kind?: string }, @CurrentUser() me: Me, @Res() res: Response) {
+  async export(@Body() b: { ids: string[]; title?: string; from?: string; to?: string; kind?: string }, @CurrentUser() me: Me, @View() view: ViewScope, @Res() res: Response) {
     const ids = new Set((b.ids || []).map(String));
     if (!ids.size) throw new BadRequestException('تماسی انتخاب نشده است');
-    const all = await this.calls.list('1300/01/01', await this.tenantScope(me));
+    const all = await this.calls.list('1300/01/01', await this.tenantScope(me, view));
     const rows = all.filter(c => ids.has(c.id)).sort((a, z) => `${a.date} ${a.time}`.localeCompare(`${z.date} ${z.time}`));
     const missed = b.kind === 'missed';
     const unreached = b.kind === 'unreached';

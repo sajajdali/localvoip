@@ -30,9 +30,15 @@ export const auth = {
   },
 };
 
+/** Platform admin's tenant picker: whose calls the lists show ('' = the platform's own). The server ignores it for anyone else. */
+let viewTenant = '';
+export function setViewTenant(id) { viewTenant = id || ''; }
+export function getViewTenant() { return viewTenant; }
+
 export async function api(path, body, method) {
   // `null` means "no body" (common for DELETE). Sending JSON `null` breaks Nest body parsing (400).
   const opts = { method: method || (body === undefined || body === null ? 'GET' : 'POST'), headers: { Authorization: 'Bearer ' + getToken() } };
+  if (viewTenant) opts.headers['X-View-Tenant'] = viewTenant;
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined && body !== null) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   const r = await fetch('/api' + path, opts);
@@ -57,6 +63,6 @@ api.blob = async (path, body) => {
 };
 
 // Media URLs carry the token in the query string because <audio> cannot send headers.
-api.url = (path, q = {}) => '/api' + path + '?' + new URLSearchParams({ ...q, token: getToken() }).toString();
+api.url = (path, q = {}) => '/api' + path + '?' + new URLSearchParams({ ...q, ...(viewTenant ? { viewTenant } : {}), token: getToken() }).toString();
 
 export const socket = () => io({ path: '/socket.io', auth: { token: getToken() }, transports: ['websocket', 'polling'] });

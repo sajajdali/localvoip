@@ -549,6 +549,15 @@ export class TenantsController {
     return this.tenants.list();
   }
 
+  /** The panel's tenant picker (platform admin): every tenant with its numbers, lightest possible. */
+  @Roles('admin')
+  @Get('brief')
+  async brief(@CurrentUser() me: Me) {
+    this.assertSuper(me);
+    const rows = await this.db.tenant.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true, active: true, dids: { select: { did: true } } } });
+    return rows.map(t => ({ id: t.id, name: t.name, slug: t.slug, active: t.active, dids: t.dids.map(d => d.did) }));
+  }
+
   @Roles('admin')
   @Get('matrix')
   async matrix(@CurrentUser() me: Me) {

@@ -4,7 +4,10 @@ import './index.css';
 import App from './App.jsx';
 import Login from './Login.jsx';
 import Paywall from './Paywall.jsx';
-import { api, auth } from './api.js';
+import { api, auth, setViewTenant } from './api.js';
+
+// the platform admin's tenant picker survives a page refresh (the server ignores it for anyone else)
+try { const v = JSON.parse(sessionStorage.getItem('cc.viewTenant') || 'null'); if (v && v.id) setViewTenant(v.id); } catch (e) { /* none */ }
 
 function Root() {
   const [boot, setBoot] = React.useState(null);

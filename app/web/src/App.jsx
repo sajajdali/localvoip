@@ -5,13 +5,16 @@ import React from 'react';
 import AppView from './generated/AppView.jsx';
 import BookingDoctorGraph from './BookingDoctorGraph.jsx';
 import IvrDestPicker from './IvrDestPicker.jsx';
-import { api, auth, socket } from './api.js';
+import { api, auth, socket, setViewTenant, getViewTenant } from './api.js';
+import ScopePicker, { ScopeLoading } from './ScopePicker.jsx';
 import { TODAY, MONTH_START, jAdd, jWeekday, jLong, WD_NAMES, jStr, jToDate, pad as jpad } from './jalali.js';
 
 // rolling window: 'yyyy/mm/dd HH:MM' of now minus 24 hours (comparable with call date + time)
 const since24 = () => { const d = new Date(Date.now() - 24 * 3600e3); return jStr(d) + ' ' + jpad(d.getHours()) + ':' + jpad(d.getMinutes()); };
 
 let ME = { id: '', name: '', ext: '', role: 'operator', perms: {} };
+/** Pages whose data follows the platform admin's tenant picker. */
+const SCOPE_PAGES = ['calls', 'inbound', 'unreached', 'bookings', 'breport', 'survey', 'bsurvey', 'voice'];
 const REF_TOPICS_FA = { appt: 'نوبت‌دهی / تغییر نوبت', postop: 'پیگیری بعد از عمل', medical: 'سؤال پزشکی', finance: 'امور مالی و پرداخت', complaint: 'شکایت / نارضایتی', doctor: 'درخواست تماس با پزشک', docs: 'مدارک و پرونده', urgent: 'موضوع فوری / اورژانسی', other: 'سایر' };
 let SECTIONS = [];
 // page → the permission section that guards it
@@ -184,7 +187,11 @@ class LiveApp extends React.Component {
     VOIP_KEYS.forEach(k => { this.synced[k] = JSON.stringify(strip(k, st[k])); });
     WORKFLOW_KEYS.forEach(k => { this.synced[k] = { ...(st[k] || {}) }; });
     this.remote = true;
-    this.setState({ ...st, selRoute: (st.routes[0] || {}).id, selIvr: (st.ivrs[0] || {}).id, selFm: (st.exts.find(e => st.fmes[e.n]) || st.exts[0] || {}).n }, () => {
+    let vt = null;
+    try { vt = JSON.parse(sessionStorage.getItem('cc.viewTenant') || 'null'); } catch (e) { vt = null; }
+    const isSuper = ME.role === 'admin' && !ME.tenantId && !ME.impersonating;
+    if (!isSuper) setViewTenant('');
+    this.setState({ ...st, viewTenant: isSuper && vt && vt.id === getViewTenant() ? vt.id : '', viewTenantName: isSuper && vt ? vt.name || '' : '', selRoute: (st.routes[0] || {}).id, selIvr: (st.ivrs[0] || {}).id, selFm: (st.exts.find(e => st.fmes[e.n]) || st.exts[0] || {}).n }, () => {
       this.remote = false;
       if (this.parseRouteHash()) this.applyRouteFromHash();
       else this.syncHashToLocation();
@@ -310,6 +317,35 @@ class LiveApp extends React.Component {
         return { ...t, ...live };
       }),
     }), () => { this.remote = false; });
+  }
+
+  /** Platform admin's tenant picker: switch whose calls every list shows, with a loading screen until the data is in. */
+  async switchView(id, name) {
+    setViewTenant(id);
+    try { if (id) sessionStorage.setItem('cc.viewTenant', JSON.stringify({ id, name })); else sessionStorage.removeItem('cc.viewTenant'); } catch (e) { /* private mode */ }
+    this.setState({ viewTenant: id, viewTenantName: name || '', viewLoading: true });
+    const started = Date.now();
+    try {
+      const page = this.state.page;
+      const [r] = await Promise.all([
+        api('/calls'),
+        page === 'bookings' ? this.loadBookingCalls() : null,
+        page === 'breport' ? this.loadBookingReport() : null,
+        page === 'bsurvey' ? this.loadBookingSurveys() : null,
+        page === 'unreached' ? this.loadBookingUnreached() : null,
+      ]);
+      this.calls = r.calls.map(enrich);
+      // results from the other pages belong to the previous view
+      this.setState({ bcData: page === 'bookings' ? this.state.bcData : null, ubkData: page === 'unreached' ? this.state.ubkData : null, cvId: null });
+    } catch (e) { this.toast(e.message); }
+    // a beat long enough to read the screen, never a flash
+    setTimeout(() => this.setState({ viewLoading: false }), Math.max(0, 450 - (Date.now() - started)));
+  }
+
+  renderScopePicker() {
+    const isSuper = ME.role === 'admin' && !ME.tenantId && !ME.impersonating;
+    if (!isSuper || !SCOPE_PAGES.includes(this.state.page)) return null;
+    return <ScopePicker value={this.state.viewTenant || ''} name={this.state.viewTenantName || ''} onPick={(id, name) => this.switchView(id, name)} />;
   }
 
   async reloadCalls() {
@@ -5557,7 +5593,9 @@ class LiveApp extends React.Component {
         {this.renderImpersonationBar()}
         {this.renderStorageWarnBanner()}
         {this.renderShsmsBalanceBanner()}
+        {this.renderScopePicker()}
         {body}
+        {this.state.viewLoading ? <ScopeLoading name={this.state.viewTenant ? this.state.viewTenantName : ''} /> : null}
         {this.renderShsmsActModal()}
         {this.renderDidDelModal()}
         {this.renderTrunkOnboarding()}
