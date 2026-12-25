@@ -999,10 +999,11 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
         ' same => n,Hangup()',
       );
       if (opts.tenantId) {
-        L2.push(' same => n(deny),Congestion(5)', ' same => n,Hangup()', ' same => n(billno),Congestion(5)', ' same => n,Hangup()', ' same => n(skip),Return()');
+        L2.push(' same => n(deny),Congestion(5)', ' same => n,Hangup()', ' same => n(billno),Congestion(5)', ' same => n,Hangup()', ' same => n(skip),Congestion(5)', ' same => n,Hangup()');
       }
       if (opts.denyOtherTenants) {
-        L2.push(' same => n(skiptenant),Return()');
+        // reached by include/Goto, never Gosub: Return() here would fail («Return without Gosub») and drop the call
+        L2.push(' same => n(skiptenant),Congestion(5)', ' same => n,Hangup()');
       }
     }
   };
@@ -1012,6 +1013,7 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
   const platformOuts = outs.filter(r => !r.tenantId);
   // One dialplan context per tenant: collapse auto DIDs so the same pats do not collide.
   const byTenant = new Map<string, any[]>();
+  const tenantCtx: { tid: string; ctx: string }[] = [];
   for (const r of tenantOuts) {
     const tid = String(r.tenantId);
     const list = byTenant.get(tid) || [];
@@ -1036,16 +1038,30 @@ function dialplan(cfg: VoipConfig, opts: { hookUrl: string; hookSecret: string }
     pushOutPattern(L2, synth, { tenantId: tid, cliExpr: cli });
     if (L2.length) {
       X(`cc-out-${sid(synth.id)}`, L2);
-      internal.push(`include => cc-out-${sid(synth.id)}`);
+      tenantCtx.push({ tid: sid(tid), ctx: `cc-out-${sid(synth.id)}` });
     }
   }
+  const platformCtx: string[] = [];
   for (const r of platformOuts) {
     const L2: string[] = [];
     const rt = cfg.trunks.find(t => t.id === r.trunk);
     const lineNum = digits(r.cli) || digits(rt?.did) || digits(rt?.user);
     pushOutPattern(L2, r, { cliExpr: lineNum || '', denyOtherTenants: true });
-    if (L2.length) { X(`cc-out-${sid(r.id)}`, L2); internal.push(`include => cc-out-${sid(r.id)}`); }
+    if (L2.length) { X(`cc-out-${sid(r.id)}`, L2); platformCtx.push(`cc-out-${sid(r.id)}`); }
   }
+  // Asterisk takes the FIRST included context whose pattern matches, so including every tenant's outbound
+  // context let only the first tenant in the list call out (the others hit its «not my tenant» branch).
+  // A tenant phone's call goes straight to its own tenant's context; everything else to the platform routes.
+  if (tenantCtx.length) {
+    if (platformCtx.length) X('cc-out-platform', platformCtx.map(c => `include => ${c}`));
+    X('cc-out-tenants', ['exten => _X.,1,NoOp(outbound ${EXTEN} tenant ${CC_TENANT})',
+      ...tenantCtx.map(t => ` same => n,GotoIf($["\${CC_TENANT}"="${t.tid}" & \${DIALPLAN_EXISTS(${t.ctx},\${EXTEN},1)}]?${t.ctx},\${EXTEN},1)`),
+      ...(platformCtx.length ? [' same => n,GotoIf(${DIALPLAN_EXISTS(cc-out-platform,${EXTEN},1)}?cc-out-platform,${EXTEN},1)'] : []),
+      ' same => n,Congestion(5)', ' same => n,Hangup()']);
+    internal.push('include => cc-out-tenants');
+  }
+  // numbers that do not start with a digit (+, *) still reach the platform routes directly
+  for (const c of platformCtx) internal.push(`include => ${c}`);
   // Rest = short dial + outbound (no inbound-test). Shared by dialout/AMI and inbound-test fallthrough.
   const rest = internal.length > 1 ? internal.slice(1) : ['exten => _X.,1,NoOp(no outbound route)', ' same => n,Congestion(5)'];
   X('cc-internal-rest', rest);

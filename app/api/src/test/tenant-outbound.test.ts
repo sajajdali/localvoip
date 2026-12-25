@@ -37,6 +37,34 @@ describe('tenant outbound auto rows', () => {
 });
 
 describe('dialplan tenant outbound isolation', () => {
+  it('every tenant reaches its own outbound route, not just the first one listed', () => {
+    const a = 'cmtendemotenant0001', b = 'cmxodsmcp0000rbhbordlv245';
+    const cfg: any = {
+      exts: [{ n: '201', name: 'a', sip: prefixEntityId(a, '201'), tenantId: a, secret: 'x' }, { n: '201', name: 'b', sip: prefixEntityId(b, '201'), tenantId: b, secret: 'y' }],
+      trunks: [{ id: 't31985', on: true, host: '10.183.101.233', did: '31985001', type: 'SIP', codec: 'alaw' }, { id: 't21009062', on: true, host: '1.2.3.4', did: '21009062', type: 'SIP', codec: 'alaw' }],
+      vqs: [], ivrs: [], snds: [], routes: [],
+      oroutes: [
+        { id: prefixEntityId(a, 'odid31985001'), on: true, pats: TENANT_OUT_PATS, trunk: 't31985', cli: '31985001', did: '31985001', auto: true, tenantId: a },
+        { id: prefixEntityId(b, 'odid31985007'), on: true, pats: TENANT_OUT_PATS, trunk: 't31985', cli: '31985007', did: '31985007', auto: true, tenantId: b },
+        { id: 'o4', name: 'platform', on: true, pats: '.', trunk: 't21009062' },
+      ],
+      tgroups: [], tconds: [], holidays: [], rgroups: [], fmes: {}, blist: [], bset: {}, didRoutes: [], prefagent: {},
+    };
+    const ext = generate(cfg, { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp' }).files['extensions.conf'];
+    const block = (name: string) => { const i = ext.indexOf(`[${name}]`); assert.ok(i >= 0, name); const j = ext.indexOf('\n[', i + 1); return ext.slice(i, j < 0 ? undefined : j); };
+    const rest = block('cc-internal-rest');
+    // no tenant context is included directly (Asterisk would stop at the first one that matches)
+    assert.doesNotMatch(rest, /include => cc-out-tout-/);
+    assert.match(rest, /include => cc-out-tenants/);
+    assert.ok(rest.indexOf('cc-out-tenants') < rest.indexOf('include => cc-out-o4'));
+    const disp = block('cc-out-tenants');
+    for (const t of [a, b]) assert.match(disp, new RegExp(`"\\$\\{CC_TENANT\\}"="${t}" & \\$\\{DIALPLAN_EXISTS\\(cc-out-tout-${t},\\$\\{EXTEN\\},1\\)\\}\\]\\?cc-out-tout-${t},\\$\\{EXTEN\\},1`));
+    assert.match(disp, /DIALPLAN_EXISTS\(cc-out-platform,\$\{EXTEN\},1\)\}\?cc-out-platform/);
+    assert.match(block('cc-out-platform'), /include => cc-out-o4/);
+    // nothing in these contexts is entered by Gosub, so nothing may Return()
+    for (const c of ['cc-out-tout-' + a, 'cc-out-tout-' + b, 'cc-out-o4']) assert.doesNotMatch(block(c), /Return\(\)/);
+  });
+
   it('outside phones keep the transport they registered with (UDP or TCP); office phones stay on UDP', () => {
     const cfg: any = {
       exts: [{ n: '201', name: 'out', sip: 'tnx_201', secret: 'x'.repeat(16), remote: true }, { n: '202', name: 'in', sip: 'tnx_202', secret: 'y' }, { n: '203', name: 'web', sip: 'tnx_203', type: 'WebRTC', secret: 'z' }],
