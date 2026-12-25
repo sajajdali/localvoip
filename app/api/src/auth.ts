@@ -44,7 +44,8 @@ const PAYWALL_PATH_OK = [
   { m: 'GET', re: /^\/auth\/me\/?$/ },
   { m: 'GET', re: /^\/bootstrap\/?$/ },
   { m: 'GET', re: /^\/tenants\/me\/?$/ },
-  { m: 'POST', re: /^\/tenants\/me\/pay\/simulate\/?$/ },
+  { m: 'GET', re: /^\/tenants\/me\/pay\/options\/?$/ },
+  { m: 'POST', re: /^\/tenants\/me\/pay\/?$/ },
   { m: 'POST', re: /^\/auth\/stop-impersonate\/?$/ },
 ];
 

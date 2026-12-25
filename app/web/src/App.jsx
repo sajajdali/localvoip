@@ -7,6 +7,7 @@ import BookingDoctorGraph from './BookingDoctorGraph.jsx';
 import IvrDestPicker from './IvrDestPicker.jsx';
 import { api, auth, socket, setViewTenant, getViewTenant } from './api.js';
 import ScopePicker, { ScopeLoading } from './ScopePicker.jsx';
+import { GatewaySettings, SubscriptionCard, startPayment } from './Payments.jsx';
 import { TODAY, MONTH_START, jAdd, jWeekday, jLong, WD_NAMES, jStr, jToDate, pad as jpad } from './jalali.js';
 
 // rolling window: 'yyyy/mm/dd HH:MM' of now minus 24 hours (comparable with call date + time)
@@ -5177,17 +5178,17 @@ class LiveApp extends React.Component {
     const statusColor = access.locked || !t.active ? '#b42318' : '#0A5C5B';
     const pct = Math.min(100, st.pct || 0);
     const barColor = pct >= 90 ? '#b42318' : pct >= 80 ? '#b54708' : '#0E7C7B';
-    const buy = async (pkg, success) => {
+    const buy = async (pkg) => {
+      if (this.state.buyingPkg) return;
+      this.setState({ buyingPkg: pkg.id });
       try {
-        const body = pkg && pkg.id
-          ? { packageId: pkg.id, success }
-          : { gb: (pkg && pkg.gb) || 1, success };
-        const r = await api('/tenants/me/storage/buy', body);
-        this.toast(r.message || (success ? 'فضا اضافه شد' : 'پرداخت ناموفق'));
-        if (r.storage) this.tenantInfo = { ...(this.tenantInfo || {}), storage: r.storage };
+        // real payment: the gateway takes the browser away; a free package comes back at once
+        const r = await startPayment({ kind: 'storage', packageId: pkg.id });
+        if (r.leaving) return;
+        this.toast(r.message || 'فضا اضافه شد');
         this.loadAccount();
-        this.forceUpdate();
       } catch (e) { this.toast(e.message); }
+      this.setState({ buyingPkg: null });
     };
     return (
       <div style={{ minHeight: '100vh', background: 'linear-gradient(160deg,#F7F9FC 0%,#EEF8F7 45%,#E2ECFA 100%)', padding: '24px 20px 48px', fontFamily: 'IRANSansX, Tahoma, sans-serif', direction: 'rtl', color: '#0B2545' }}>
@@ -5323,6 +5324,8 @@ class LiveApp extends React.Component {
             </div>
           ) : null}
 
+          <SubscriptionCard onDone={() => this.loadAccount()} />
+
           <div style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, padding: 18 }}>
             <div style={{ fontWeight: 800, marginBottom: 10 }}>قابلیت‌های فعال</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -5362,7 +5365,7 @@ class LiveApp extends React.Component {
               </div>
             )}
             <div style={{ marginTop: 16, fontWeight: 800, fontSize: 14 }}>خرید فضای بیشتر از بسته‌های دیلر</div>
-            <div style={{ fontSize: 12, color: '#7A889C', marginTop: 4, marginBottom: 10, lineHeight: 1.8 }}>قیمت‌ها را دیلر تعریف کرده است. پرداخت فعلاً شبیه‌ساز است.</div>
+            <div style={{ fontSize: 12, color: '#7A889C', marginTop: 4, marginBottom: 10, lineHeight: 1.8 }}>قیمت‌ها را دیلر تعریف کرده است. پرداخت با درگاه مستقیم انجام می‌شود و فضا بلافاصله بعد از تأیید پرداخت اضافه می‌شود.</div>
             {packages.length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {packages.map(pkg => (
@@ -5374,8 +5377,7 @@ class LiveApp extends React.Component {
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" onClick={() => buy(pkg, true)} style={{ border: 'none', background: 'linear-gradient(135deg,#0A5C5B,#1D4E89)', color: '#fff', padding: '9px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700 }}>خرید (شبیه‌ساز ✓)</button>
-                      <button type="button" onClick={() => buy(pkg, false)} style={{ border: '1px solid #E3E8EF', background: '#fff', padding: '9px 12px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5 }}>پرداخت ناموفق</button>
+                      <button type="button" disabled={!!s.buyingPkg} onClick={() => buy(pkg)} style={{ border: 'none', background: 'linear-gradient(135deg,#0A5C5B,#1D4E89)', color: '#fff', padding: '9px 16px', borderRadius: 12, cursor: s.buyingPkg ? 'wait' : 'pointer', fontFamily: 'inherit', fontWeight: 700, opacity: s.buyingPkg && s.buyingPkg !== pkg.id ? 0.5 : 1 }}>{s.buyingPkg === pkg.id ? 'در حال انتقال به درگاه…' : (Number(pkg.priceToman) ? 'خرید و پرداخت' : 'دریافت رایگان')}</button>
                     </div>
                   </div>
                 ))}
@@ -5443,6 +5445,8 @@ class LiveApp extends React.Component {
               <button type="button" onClick={() => this.setState({ page: 'tenants' })} style={{ border: '1px solid rgba(255,255,255,.28)', background: 'rgba(255,255,255,.1)', color: '#fff', padding: '10px 16px', borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 }}>مستأجرها</button>
             </div>
           </section>
+
+          <GatewaySettings toast={m => this.toast(m)} />
 
           {form.map((row, i) => (
             <div key={row.id || i} style={{ background: '#fff', border: '1px solid #E3E8EF', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>

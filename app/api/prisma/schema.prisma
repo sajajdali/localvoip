@@ -60,19 +60,35 @@ model Tenant {
   payments       TenantPayment[]
 }
 
-/// Simulated (or future real) payments that extend tenant access.
+/// Payments that extend tenant access or buy storage: real ones through the central Maliart gateway
+/// (status pending → paid | failed | cancelled | expired), free renewals, and the admin's old simulator rows.
 model TenantPayment {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  amount    Int
-  period    String
-  success   Boolean
-  simulated Boolean  @default(true)
-  note      String?
-  byUserId  String?
-  byName    String?
-  createdAt DateTime @default(now())
+  id            String    @id @default(cuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  amount        Int
+  period        String
+  success       Boolean
+  simulated     Boolean   @default(true)
+  note          String?
+  byUserId      String?
+  byName        String?
+  createdAt     DateTime  @default(now())
+  /// renew | storage (null on old rows)
+  kind          String?
+  /// pending | paid | failed | cancelled | expired | free (null on old rows)
+  status        String?
+  /// maliart | free | simulator
+  gateway       String?
+  /// SUP-… / STO-… sent to Maliart as order_id
+  invoiceNumber String?   @unique
+  /// Maliart's payment_id
+  authority     String?
+  referenceId   String?
+  paidAt        DateTime?
+  failureReason String?
+  /// { gb, packageId, packageTitle, planPeriod, maliartStatus, … }
+  meta          Json?
 
   @@index([tenantId])
   @@index([createdAt])

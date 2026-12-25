@@ -652,24 +652,8 @@ export class TenantsController {
     };
   }
 
-  /** Tenant self-service payment simulator (unlock / extend). */
-  @AllowPaywall()
-  @Post('me/pay/simulate')
-  async myPaySimulate(@Body() b: { success?: boolean }, @CurrentUser() me: Me) {
-    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
-    return this.tenants.applyPayment(me.tenantId, { success: b.success !== false, byUserId: me.id, byName: me.name, simulated: true });
-  }
-
-  /** Buy a dealer storage package (or legacy +N GB) via payment simulator. */
-  @Post('me/storage/buy')
-  async myBuyStorage(@Body() b: { gb?: number; packageId?: string; success?: boolean }, @CurrentUser() me: Me) {
-    if (!me.tenantId) throw new ForbiddenException('فقط کاربران مستأجر');
-    // Price always comes from dealer catalog when packageId is set; never trust client priceToman.
-    return this.tenants.buyStorage(me.tenantId, {
-      gb: b.gb, packageId: b.packageId, success: b.success !== false,
-      byUserId: me.id, byName: me.name,
-    });
-  }
+  // A tenant pays for renewal and storage for real (payments.ts: POST /tenants/me/pay); the old self-service
+  // simulator, which unlocked access or added storage without paying, is gone.
 
   @Get('me/storage')
   async myStorage(@CurrentUser() me: Me) {

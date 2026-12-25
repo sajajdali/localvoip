@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PaymentsController, PaymentsService } from './payments';
 import { APP_GUARD } from '@nestjs/core';
 import { AiController, AiService } from './ai';
 import { AiAgentController, AiAgentService } from './aiagent';
@@ -34,7 +35,7 @@ import { LocalVoipController } from './booking-local-voip';
 import { ShsmsActivationController, ShsmsActivationService } from './shsms-activation';
 
 @Module({
-  controllers: [AuthController, PasswordResetController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController, ShsmsActivationController, CallBillingHooksController, CallBillingController],
-  providers: [PrismaService, PasswordResetService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, RecordingRetentionService, CallBillingService, BookingService, BillingService, TenantsService, ShsmsActivationService, CallEventsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
+  controllers: [AuthController, PasswordResetController, CallsController, HooksController, ConfigController, MediaController, ReportsController, OpsReportController, OpConnController, WebhookController, BackupController, AiController, CrmController, AiAgentController, SystemController, UsageController, UsersController, CallReportsController, PatientCardController, SmsController, ReferralsController, BookingController, BookingCallsController, BookingReportController, BookingSurveysController, LocalVoipController, BillingController, TenantsController, ShsmsActivationController, CallBillingHooksController, CallBillingController, PaymentsController],
+  providers: [PrismaService, PasswordResetService, Bus, SmsService, AsteriskService, ConfigStore, CallsService, PatientsService, AiService, AiAgentService, LiveCallsService, SystemService, UsageService, WebhookService, BackupService, RecordingRetentionService, CallBillingService, BookingService, BillingService, TenantsService, ShsmsActivationService, CallEventsService, PaymentsService, LiveGateway, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
