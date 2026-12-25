@@ -133,6 +133,17 @@ export function tenantAdminPerms(features?: TenantFeatures | null): Perms {
   return base;
 }
 
+/** What the credentials save tells the admin, naming everything that changed. */
+export function credentialsMessage(username: string, c: { username?: boolean; password?: boolean; phone?: string }) {
+  const parts: string[] = [];
+  if (c.username) parts.push('نام کاربری');
+  if (c.password) parts.push('رمز');
+  if (c.phone !== undefined) parts.push('موبایل');
+  const head = parts.length > 1 ? parts.slice(0, -1).join('، ') + ' و ' + parts[parts.length - 1] : parts[0] || 'اطلاعات';
+  const tail = c.phone !== undefined ? (c.phone ? ` · موبایل: ${c.phone}` : ' · موبایل پاک شد') : '';
+  return `${head} کاربر «${username}» ذخیره شد${tail}`;
+}
+
 @Injectable()
 export class TenantsService {
   constructor(private db: PrismaService, private store: ConfigStore) {}
@@ -254,7 +265,7 @@ export class TenantsService {
         orderBy: { did: 'asc' },
         include: { user: { select: { id: true, username: true, name: true } } },
       }),
-      this.db.user.findMany({ where: { tenantId: { not: null } }, select: { id: true, username: true, name: true, role: true, active: true, tenantId: true, phone: true } }),
+      this.db.user.findMany({ where: { tenantId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, username: true, name: true, role: true, active: true, tenantId: true, phone: true } }),
       this.db.call.groupBy({
         by: ['tenantId'],
         where: { tenantId: { not: null } },
@@ -317,7 +328,9 @@ export class TenantsService {
       }));
       const lastActivityAt = laterDate(lastCallBy.get(t.id) || null, lastBookingBy.get(t.id) || null);
       const tUsers = usersBy.get(t.id) || [];
-      const admin = tUsers.find(u => u.role === 'admin' && u.active) || tUsers.find(u => u.role === 'admin') || tUsers[0] || null;
+      // the tenant's main admin, the same one every time: an active admin with a mobile first, then the oldest admin
+      const admin = tUsers.find(u => u.role === 'admin' && u.active && u.phone) || tUsers.find(u => u.role === 'admin' && u.active)
+        || tUsers.find(u => u.role === 'admin') || tUsers[0] || null;
       return {
         ...t,
         // the lock the admin set (`locked` below also counts an ended subscription)
@@ -1024,7 +1037,7 @@ export class TenantsController {
         userId: me.id, userName: me.name, action: 'tenant.credentials', target: updated.username,
         detail: {
           tenantId: id, tenant: t.slug, userId: updated.id,
-          usernameChanged: !!data.username, passwordChanged: !!data.password,
+          usernameChanged: !!data.username, passwordChanged: !!data.password, phoneChanged: data.phone !== undefined,
           prevUsername: target.username,
         } as any,
       },
@@ -1033,11 +1046,8 @@ export class TenantsController {
       ok: true,
       userId: updated.id,
       username: updated.username,
-      message: data.password && data.username
-        ? `نام کاربری و رمز «${updated.username}» به‌روز شد`
-        : data.password
-          ? `رمز کاربر «${updated.username}» به‌روز شد`
-          : `نام کاربری به «${updated.username}» تغییر کرد`,
+      phone: updated.phone || '',
+      message: credentialsMessage(updated.username, { username: !!data.username, password: !!data.password, phone: data.phone === undefined ? undefined : updated.phone || '' }),
     };
   }
 

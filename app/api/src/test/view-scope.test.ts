@@ -26,3 +26,12 @@ describe('whose calls a list shows', () => {
     assert.deepEqual(await callWhere(db, { kind: 'platform' }), { AND: [{ tenantId: null }, { OR: [{ did: null }, { did: { notIn: ['31985985', '31985000'] } }] }] });
   });
 });
+
+import { credentialsMessage } from '../tenants';
+describe('tenant credentials message', () => {
+  it('names what changed', () => {
+    assert.equal(credentialsMessage('demox', { phone: '09121234567' }), 'موبایل کاربر «demox» ذخیره شد · موبایل: 09121234567');
+    assert.equal(credentialsMessage('demox', { password: true, phone: '' }), 'رمز و موبایل کاربر «demox» ذخیره شد · موبایل پاک شد');
+    assert.equal(credentialsMessage('a1', { username: true, password: true }), 'نام کاربری و رمز کاربر «a1» ذخیره شد');
+  });
+});

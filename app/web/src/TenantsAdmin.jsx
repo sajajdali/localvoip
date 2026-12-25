@@ -145,9 +145,10 @@ function Drawer({ tenant, data, startTab, onClose, onSaved, toast, onAddDid, onE
         if (Object.keys(tb).length) await api('/tenants/' + f.id, tb, 'PUT');
         if (Object.keys(cb).length) {
           if (!f.userId) throw new Error('این مستأجر کاربر مدیر ندارد؛ اول در «شماره‌ها و کاربران» یک کاربر بسازید');
-          await api('/tenants/' + f.id + '/credentials', { userId: f.userId, ...cb }, 'PUT');
-        }
-        toast('تغییرات «' + f.name + '» ذخیره شد');
+          const cr = await api('/tenants/' + f.id + '/credentials', { userId: f.userId, ...cb }, 'PUT');
+          if (cb.phone !== undefined && (cr.phone || '') !== cb.phone) throw new Error('موبایل ذخیره نشد؛ دوباره تلاش کنید');
+          toast(cr.message || 'ذخیره شد');
+        } else toast('تغییرات «' + f.name + '» ذخیره شد');
         onSaved();
       }
     } catch (e) { setErr(e.message); }
@@ -352,7 +353,7 @@ function Drawer({ tenant, data, startTab, onClose, onSaved, toast, onAddDid, onE
                       {changed ? <button type="button" style={{ ...btn('primary'), padding: '8px 12px' }} onClick={() => {
                         const m = normMobile(ph);
                         if (m && !/^09\d{9}$/.test(m)) { setErr('موبایل باید ۱۱ رقم و با ۰۹ شروع شود'); return; }
-                        act(() => api('/tenants/' + tenant.id + '/credentials', { userId: u.id, phone: m }, 'PUT'), 'موبایل ذخیره شد');
+                        act(async () => { const r = await api('/tenants/' + tenant.id + '/credentials', { userId: u.id, phone: m }, 'PUT'); setUserPhones(p => { const x = { ...p }; delete x[u.id]; return x; }); return r; }, 'موبایل ذخیره شد');
                       }}>ذخیره موبایل</button> : null}
                     </div>
                   );
