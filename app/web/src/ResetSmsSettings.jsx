@@ -1,7 +1,7 @@
 import React from 'react';
 import { api } from './api.js';
 
-/** Platform admin: the text (or SHSMS template) of the «فراموشی رمز عبور» code SMS. */
+/** Platform admin, in SMS settings: the text (or SHSMS template) of the «فراموشی کلمه عبور» code SMS. */
 const fa = s => String(s ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const field = { border: '1.5px solid #DDE2EA', borderRadius: 12, padding: '11px 13px', fontSize: 13.5, outline: 'none', width: '100%', background: '#F8FAFC', color: '#16213A', fontFamily: 'inherit' };
 
@@ -31,7 +31,7 @@ export default function ResetSmsSettings({ onClose, toast }) {
     try {
       const r = await api('/auth/reset-sms', { text, template: tpl }, 'PUT');
       setText(r.text); setTpl(r.template || '');
-      toast && toast('الگوی پیامک فراموشی رمز ذخیره شد');
+      toast && toast('پیامک «فراموشی کلمه عبور» ذخیره شد');
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const vars = (d && d.vars) || { code: 'کد ۶ رقمی', minutes: 'مدت اعتبار (دقیقه)', name: 'نام کاربر' };
@@ -45,7 +45,7 @@ export default function ResetSmsSettings({ onClose, toast }) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>
           </span>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 800, color: '#0B2545' }}>پیامک فراموشی رمز عبور</div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: '#0B2545' }}>فراموشی کلمه عبور</div>
             <div style={{ fontSize: 12, color: '#5B6B82', marginTop: 2 }}>متنی که هنگام «فراموشی رمز» با کد تأیید برای کاربر پیامک می‌شود (با کلید SHSMS سامانه)</div>
           </div>
         </div>

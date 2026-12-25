@@ -4249,6 +4249,9 @@
 </sc-for>
 </div>
 </div>
+<sc-if value="{{ sm.isPlatform }}">
+{{ sm.resetEl }}
+</sc-if>
 <div style="display:flex;align-items:center;gap:10px">
 <div style="flex:1;font-weight:800;font-size:18px">قالب‌ها</div>
 <sc-if value="{{ sm.canAdd }}">

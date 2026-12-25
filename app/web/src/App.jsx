@@ -3096,6 +3096,9 @@ class LiveApp extends React.Component {
     const bar = this.smsBar({ ...s, smsBtns: { enabled: true, dryRun: f.dryRun, buttons: f.templates.filter(t => t.on).map(t => ({ id: t.id, title: t.title, icon: t.icon, ready: !!t.template })) }, smsSent: {} }, 'preview', '09000000000', { sentFromCall: [] });
     const dirty = JSON.stringify(f) !== JSON.stringify({ enabled: d.enabled, dryRun: d.dryRun, timeoutSec: d.timeoutSec, templates: d.templates }) || !!s.smsToken;
     return { sm: {
+      // the forgot-password SMS belongs to the platform, not to a tenant's call buttons
+      isPlatform: ME.role === 'admin' && !ME.tenantId && !ME.impersonating,
+      resetEl: (ME.role === 'admin' && !ME.tenantId && !ME.impersonating) ? <ResetSmsSettings toast={t => this.toast(t)} /> : null,
       loading: false, ready: true, dirty, onT: tg(f.enabled), tog: () => put({ enabled: !f.enabled }), onLabel: f.enabled ? 'فعال' : 'غیرفعال',
       dryT: tg(f.dryRun), togDry: () => put({ dryRun: !f.dryRun }), dryRun: f.dryRun,
       status: !f.enabled ? 'پیامک خاموش است؛ دکمه‌های پیامک در تماس‌ها نمایش داده نمی‌شوند.' : f.dryRun ? 'حالت آزمایشی: دکمه‌ها کار می‌کنند و ثبت می‌شوند ولی هیچ پیامکی واقعاً ارسال نمی‌شود.' : 'فعال: با زدن هر دکمه، پیامک واقعی از پنل SHSMS ارسال می‌شود.',
@@ -4662,7 +4665,6 @@ class LiveApp extends React.Component {
                   <button type="button" onClick={() => this.setState({ tnForm: blankForm() })} style={btnPrimary}>مستأجر جدید</button>
                   <button type="button" onClick={() => this.setState({ page: 'storagePkgs' })} style={btnGhost}>بسته‌های فضای ذخیره‌سازی</button>
                   <button type="button" onClick={() => this.setState({ page: 'dids', didInvPage: 1 })} style={btnGhost}>فهرست کامل DID</button>
-                  <button type="button" onClick={() => this.setState({ rstSmsOpen: !s.rstSmsOpen })} style={btnGhost}>پیامک فراموشی رمز</button>
                 </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(132px, 1fr))', gap: 10, minWidth: 290, flex: '1 1 290px' }}>
@@ -4687,8 +4689,6 @@ class LiveApp extends React.Component {
               </div>
             </div>
           </section>
-
-          {s.rstSmsOpen ? <ResetSmsSettings onClose={() => this.setState({ rstSmsOpen: false })} toast={t => this.toast(t)} /> : null}
 
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>

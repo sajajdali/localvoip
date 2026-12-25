@@ -4914,6 +4914,9 @@ export default function AppView({ vm }) {
                   </React.Fragment>)}
                 </div>
               </div>
+              {(vm.sm?.isPlatform) ? (<>
+                {" "}{vm.sm?.resetEl}{" "}
+              </>) : null}
               <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
                 <div style={{flex: "1", fontWeight: "800", fontSize: "18px"}}>{"قالب‌ها"}</div>
                 {(vm.sm?.canAdd) ? (<>
