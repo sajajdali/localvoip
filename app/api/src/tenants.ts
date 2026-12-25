@@ -316,8 +316,16 @@ export class TenantsService {
         userName: d.user?.name || null,
       }));
       const lastActivityAt = laterDate(lastCallBy.get(t.id) || null, lastBookingBy.get(t.id) || null);
+      const tUsers = usersBy.get(t.id) || [];
+      const admin = tUsers.find(u => u.role === 'admin' && u.active) || tUsers.find(u => u.role === 'admin') || tUsers[0] || null;
       return {
         ...t,
+        // the lock the admin set (`locked` below also counts an ended subscription)
+        adminLocked: !!t.locked,
+        mobile: admin?.phone || '',
+        adminUserId: admin?.id || null,
+        adminUsername: admin?.username || '',
+        adminName: admin?.name || '',
         features: cleanFeatures(t.features),
         planPeriod: t.planPeriod || '1m',
         planLabel: planLabel(t.planPeriod || '1m'),
@@ -835,7 +843,8 @@ export class TenantsController {
       if (!name) throw new BadRequestException('نام مستأجر را وارد کنید');
       data.name = name;
     }
-    if (b.defaultDest !== undefined) data.defaultDest = await this.checkTenantDest(id, b.defaultDest);
+    // only a changed destination is checked: an old one that no longer validates must not block every other edit
+    if (b.defaultDest !== undefined && String(b.defaultDest || '') !== String(cur.defaultDest || '')) data.defaultDest = await this.checkTenantDest(id, b.defaultDest);
     if (b.note !== undefined) data.note = String(b.note || '').trim().slice(0, 200) || null;
     if (b.active !== undefined) data.active = !!b.active;
     if (b.locked !== undefined) data.locked = !!b.locked;
@@ -908,6 +917,25 @@ export class TenantsController {
   }
 
   @Roles('admin')
+  /** The tenant's own inbound destinations (its IVRs, queues, ring groups, extensions) for the edit form. */
+  @Roles('admin')
+  @Get(':id/dests')
+  async dests(@Param('id') id: string, @CurrentUser() me: Me) {
+    this.assertSuper(me);
+    const rows = await this.db.tenantConfig.findMany({ where: { tenantId: id, key: { in: ['ivrs', 'vqs', 'rgroups', 'exts'] } } });
+    const cfg: any = Object.fromEntries(rows.map(r => [r.key, r.data]));
+    const list = (k: string) => (Array.isArray(cfg[k]) ? cfg[k] : []);
+    const opts: { id: string; label: string; group: string }[] = [
+      ...list('ivrs').map((x: any) => ({ id: 'ivr:' + x.id, label: x.name || x.id, group: 'منوی تلفنی' })),
+      ...list('vqs').map((x: any) => ({ id: 'q:' + x.id, label: x.name || x.id, group: 'صف' })),
+      ...list('rgroups').map((x: any) => ({ id: 'rg:' + x.id, label: x.name || x.id, group: 'گروه زنگ' })),
+      ...list('exts').map((x: any) => ({ id: 'e:' + x.n, label: (x.n || '') + (x.name ? ' · ' + x.name : ''), group: 'داخلی' })),
+      { id: 'book', label: 'نوبت‌دهی تلفنی', group: 'عمومی' }, { id: 'vm', label: 'صندوق پیام صوتی', group: 'عمومی' },
+      { id: 'busy', label: 'بوق اشغال', group: 'عمومی' }, { id: 'hang', label: 'قطع تماس', group: 'عمومی' },
+    ];
+    return { options: opts };
+  }
+
   @Get(':id/storage')
   async adminStorage(@Param('id') id: string, @CurrentUser() me: Me) {
     this.assertSuper(me);
