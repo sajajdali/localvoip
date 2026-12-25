@@ -68,10 +68,10 @@ export default function ResetSmsSettings({ toast }) {
       {!tpl ? <div style={{ fontSize: 12, color: '#8a5a00', background: '#fcf3e0', borderRadius: 10, padding: '7px 12px' }}>نام الگو وارد نشده؛ تا وارد کردن آن، صفحه «فراموشی رمز عبور» کد نمی‌فرستد. متن پیامک را در پنل SHSMS به‌عنوان الگو تعریف کنید.</div> : null}
 
       <div style={{ background: '#F7F9FC', borderRadius: 16, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontSize: 13, fontWeight: 800 }}>پارامترهای الگو <span style={{ fontSize: 11, color: '#7A889C', fontWeight: 500 }}>(به ترتیب جایگاه‌های الگو در پنل)</span></div>
+        <div style={{ fontSize: 13, fontWeight: 800 }}>پارامترهای الگو <span style={{ fontSize: 11, color: '#7A889C', fontWeight: 500 }}>(همان %param1%، %param2% … در متن الگوی SHSMS)</span></div>
         {params.map((p, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '72px 150px 1fr auto', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, fontWeight: 800, color: '#1D4E89', background: '#E2ECFA', borderRadius: 8, padding: '5px 6px', textAlign: 'center', direction: 'ltr' }}>param[{i}]</span>
+            <span style={{ fontSize: 11, fontWeight: 800, color: '#1D4E89', background: '#E2ECFA', borderRadius: 8, padding: '5px 6px', textAlign: 'center', direction: 'ltr' }}>%param{i + 1}%</span>
             <select value={p.kind} onChange={e => put(i, { kind: e.target.value, v: e.target.value === 'var' ? 'code' : '' })} style={input}>
               <option value="var">از اطلاعات بازیابی</option>
               <option value="text">متن ثابت</option>
@@ -96,7 +96,7 @@ export default function ResetSmsSettings({ toast }) {
         </div>
         {params.length ? (
           <div style={{ fontSize: 11.5, color: '#5B6B82', lineHeight: 1.9, borderTop: '1px dashed #DDE3EC', paddingTop: 8 }}>
-            نمونه ارسال: {params.map((p, i) => <span key={i} style={{ marginInlineEnd: 10 }}><span dir="ltr" style={{ color: '#1D4E89', fontWeight: 700 }}>param[{fa(i)}]</span> = «{p.kind === 'text' ? (p.v || 'متن ثابت') : SAMPLE[p.v] || ''}»</span>)}
+            نمونه ارسال: {params.map((p, i) => <span key={i} style={{ marginInlineEnd: 10 }}><span dir="ltr" style={{ color: '#1D4E89', fontWeight: 700 }}>%param{fa(i + 1)}%</span> = «{p.kind === 'text' ? (p.v || 'متن ثابت') : SAMPLE[p.v] || ''}»</span>)}
           </div>
         ) : null}
       </div>

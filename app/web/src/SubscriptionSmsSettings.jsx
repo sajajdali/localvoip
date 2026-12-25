@@ -45,10 +45,10 @@ function KindEditor({ k, t, vars, onChange, open, onOpen }) {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#5B6B82', maxWidth: 380 }}>نام الگو در پنل SHSMS
             <input value={t.template} onChange={e => set({ template: e.target.value.replace(/[^\w.-]/g, '').slice(0, 60) })} dir="ltr" placeholder="دقیقاً مطابق نام الگو در پنل" style={{ ...input, textAlign: 'left' }} />
           </label>
-          <div style={{ fontSize: 12.5, fontWeight: 800 }}>پارامترهای الگو <span style={{ fontSize: 11, color: '#7A889C', fontWeight: 500 }}>(به ترتیب جایگاه‌های الگو در پنل)</span></div>
+          <div style={{ fontSize: 12.5, fontWeight: 800 }}>پارامترهای الگو <span style={{ fontSize: 11, color: '#7A889C', fontWeight: 500 }}>(همان %param1%، %param2% … در متن الگوی SHSMS)</span></div>
           {params.map((p, i) => (
             <div key={i} style={{ display: 'grid', gridTemplateColumns: '70px 130px 1fr auto', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 11, fontWeight: 800, color: '#1D4E89', background: '#E2ECFA', borderRadius: 8, padding: '5px 6px', textAlign: 'center', direction: 'ltr' }}>param[{i}]</span>
+              <span style={{ fontSize: 11, fontWeight: 800, color: '#1D4E89', background: '#E2ECFA', borderRadius: 8, padding: '5px 6px', textAlign: 'center', direction: 'ltr' }}>%param{i + 1}%</span>
               <select value={p.kind} onChange={e => put(i, { kind: e.target.value, v: e.target.value === 'var' ? 'tenant' : '' })} style={input}>
                 <option value="var">از اطلاعات مرکز</option><option value="text">متن ثابت</option>
               </select>
@@ -62,7 +62,7 @@ function KindEditor({ k, t, vars, onChange, open, onOpen }) {
             </div>
           ))}
           {params.length < 10 ? <button type="button" onClick={() => set({ params: [...params, { kind: 'var', v: 'tenant' }] })} style={{ alignSelf: 'flex-start', border: '1px dashed #9FB3D1', background: '#fff', color: '#1D4E89', borderRadius: 10, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>+ افزودن پارامتر</button> : null}
-          {params.length ? <div style={{ fontSize: 11.5, color: '#5B6B82', lineHeight: 1.9 }}>نمونه ارسال: {params.map((p, i) => <span key={i} style={{ marginInlineEnd: 10 }}><span dir="ltr" style={{ color: '#1D4E89', fontWeight: 700 }}>param[{fa(i)}]</span> = «{p.kind === 'text' ? p.v || '…' : SAMPLE[p.v]}»</span>)}</div> : null}
+          {params.length ? <div style={{ fontSize: 11.5, color: '#5B6B82', lineHeight: 1.9 }}>نمونه ارسال: {params.map((p, i) => <span key={i} style={{ marginInlineEnd: 10 }}><span dir="ltr" style={{ color: '#1D4E89', fontWeight: 700 }}>%param{fa(i + 1)}%</span> = «{p.kind === 'text' ? p.v || '…' : SAMPLE[p.v]}»</span>)}</div> : null}
         </div>
       ) : null}
     </div>

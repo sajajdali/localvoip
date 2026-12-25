@@ -4960,7 +4960,7 @@ export default function AppView({ vm }) {
                   <div style={{background: "#F7F9FC", borderRadius: "16px", padding: "12px 14px", display: "flex", flexDirection: "column", gap: "8px"}}>
                     <div style={{fontSize: "13px", fontWeight: "800"}}>
                       {"پارامترهای الگو "}
-                      <span style={{fontSize: "11px", color: "#7A889C", fontWeight: "500"}}>{"(به ترتیب جایگاه‌های الگو در پنل)"}</span>
+                      <span style={{fontSize: "11px", color: "#7A889C", fontWeight: "500"}}>{"(همان %param1%، %param2% … در متن الگوی SHSMS)"}</span>
                     </div>
                     {(t?.params || []).map((p, __i10) => <React.Fragment key={__i10}>
                       <div style={{display: "grid", gridTemplateColumns: "72px 150px 1fr auto", gap: "8px", alignItems: "center"}}>
