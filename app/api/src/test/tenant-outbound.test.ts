@@ -37,6 +37,19 @@ describe('tenant outbound auto rows', () => {
 });
 
 describe('dialplan tenant outbound isolation', () => {
+  it('outside phones keep the transport they registered with (UDP or TCP); office phones stay on UDP', () => {
+    const cfg: any = {
+      exts: [{ n: '201', name: 'out', sip: 'tnx_201', secret: 'x'.repeat(16), remote: true }, { n: '202', name: 'in', sip: 'tnx_202', secret: 'y' }, { n: '203', name: 'web', sip: 'tnx_203', type: 'WebRTC', secret: 'z' }],
+      trunks: [], vqs: [], ivrs: [], snds: [], routes: [], oroutes: [], tgroups: [], tconds: [], holidays: [], rgroups: [], fmes: {}, blist: [], bset: {}, didRoutes: [], prefagent: {},
+    };
+    const pj = generate(cfg, { hookUrl: 'http://127.0.0.1/h', hookSecret: 's', mohDir: '/tmp' }).files['pjsip.conf'];
+    const ep = (id: string) => pj.split('\n\n').find(b => b.startsWith(`[${id}]\ntype=endpoint`)) || '';
+    assert.doesNotMatch(ep('tnx_201'), /transport=/);
+    assert.match(ep('tnx_202'), /transport=transport-udp/);
+    assert.match(ep('tnx_202'), /deny=0\.0\.0\.0/);
+    assert.match(ep('tnx_203'), /transport=transport-wss/);
+  });
+
   it('blocks platform trunks when CC_TENANT is set and uses tenant CLI AstDB', () => {
     const tid = 'cmwt46nsg0002qmn1vekjxww1';
     const sip = prefixEntityId(tid, '102');

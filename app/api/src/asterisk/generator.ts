@@ -147,7 +147,9 @@ function pjsip(cfg: VoipConfig, warnings: string[]) {
     const webrtc = e.type === 'WebRTC';
     L.push(`[${sip}]`, 'type=endpoint', 'context=cc-internal', 'disallow=all', `allow=${webrtc ? 'opus,alaw,ulaw' : 'alaw,ulaw,gsm,g722'}`,
       `auth=${sip}`, `aors=${sip}`, `callerid="${safe(e.name)}" <${n}>`, 'direct_media=no', 'rtp_symmetric=yes', 'force_rport=yes',
-      'rewrite_contact=yes', 'device_state_busy_at=1', `transport=${webrtc ? 'transport-wss' : 'transport-udp'}`);
+      'rewrite_contact=yes', 'device_state_busy_at=1');
+    // phones outside may register over UDP or TCP (mobile data drops idle UDP paths): leave their transport to the registration
+    if (webrtc) L.push('transport=transport-wss'); else if (!e.remote) L.push('transport=transport-udp');
     // Dial number + tenant scope for answer hooks / short-dial (phones register as sip, dial peers as n)
     L.push(`set_var=CC_EXTNUM=${n}`);
     if (e.tenantId) {
