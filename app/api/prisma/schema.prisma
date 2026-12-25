@@ -467,3 +467,23 @@ model CallCharge {
   @@index([status])
   @@index([tenantId, createdAt])
 }
+
+/// Subscription SMS already sent (or tried): one row per tenant, kind and cycle, so each goes once.
+/// cycle = the expiresAt it was about (a renewal moves expiresAt, so a new cycle starts); for «paid», the payment id.
+model TenantNotice {
+  id        String   @id @default(cuid())
+  tenantId  String
+  /// r30 | r14 | r3 | day | expired | paid
+  kind      String
+  cycle     String
+  /// sent | failed
+  status    String
+  attempts  Int      @default(1)
+  phone     String?
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, kind, cycle])
+  @@index([createdAt])
+}

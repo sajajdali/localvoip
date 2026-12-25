@@ -67,7 +67,9 @@ describe('Maliart flow', () => {
     };
     db.$transaction = (fn: any) => fn(db);
     const tenants: any = { storagePackages: async () => [{ id: 's5', gb: 5, priceToman: 200000, title: '۵ گیگ', active: true }] };
-    return { svc: new PaymentsService(db, tenants), calls, pays, t };
+    const smsCalls: any[] = [];
+    const sms: any = { paid: async (p: any) => { smsCalls.push(p); return { status: 'sent' }; } };
+    return { svc: new PaymentsService(db, tenants, sms), calls, pays, t, smsCalls };
   };
   const admin: any = { id: 'u1', name: 'مدیر', role: 'admin', tenantId: 't1' };
 
@@ -98,6 +100,20 @@ describe('Maliart flow', () => {
     assert.equal(pays[0].status, 'paid'); assert.equal(pays[0].referenceId, 'REF7');
     await svc.callback({ payment: 'p1' });
     assert.equal(t.expiresAt.getTime(), exp, 'a second callback does not extend again');
+  });
+
+  it('the «paid» SMS goes once per real payment, never for a free renewal', async () => {
+    const a = setup({ active: true, locked: false, expiresAt: past, priceToman: 1000 });
+    await a.svc.start(admin, { kind: 'renew' }, 'https://x');
+    (globalThis as any).fetch = async () => ({ ok: true, json: async () => ({ success: true, data: { order_id: a.pays[0].invoiceNumber, amount: 1000, currency: 'IRT', status: 'paid', reference_id: 'R5' } }) });
+    await a.svc.callback({ payment: 'p1' });
+    await a.svc.callback({ payment: 'p1' });
+    await a.svc.reconcile('t1');
+    assert.equal(a.smsCalls.length, 1);
+    assert.equal(a.smsCalls[0].referenceId, 'R5');
+    const b = setup({ active: true, locked: false, expiresAt: past, priceToman: 0 });
+    await b.svc.start(admin, { kind: 'renew' }, 'https://x');
+    assert.equal(b.smsCalls.length, 0);
   });
 
   it('no price set and ended: free renewal at once, no gateway', async () => {

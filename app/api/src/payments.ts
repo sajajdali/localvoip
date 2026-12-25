@@ -5,7 +5,7 @@
 // the browser back to /api/pay/callback, and the effect is applied only after we ask Maliart ourselves
 // (server-to-server status: order_id, amount, IRT, paid). The browser's query is never proof of payment.
 // A tenant with no price (priceToman 0) renews free, without the gateway, once its subscription has ended.
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Optional, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import type { Request, Response } from 'express';
 import { AllowPaywall, CurrentUser, forgetUser, isSuperAdmin, Me, Public, Roles } from './auth';
@@ -13,6 +13,7 @@ import { PrismaService } from './prisma.service';
 import { readSetting, writeSetting } from './tenant-settings';
 import { cleanPlanPeriod, extendExpiry, planLabel, tenantAccess } from './tenant-scope';
 import { TenantsService } from './tenants';
+import { SubscriptionSmsService } from './subscription-sms';
 
 export const MALIART_KEY = 'maliartPayment';
 export interface MaliartCfg { enabled: boolean; baseUrl: string; timeoutSec: number }
@@ -109,7 +110,7 @@ const faMoney = (n: number) => n.toLocaleString('en-US').replace(/\d/g, d => '۰
 @Injectable()
 export class PaymentsService {
   private log = new Logger('payments');
-  constructor(readonly db: PrismaService, private tenants: TenantsService) {}
+  constructor(readonly db: PrismaService, private tenants: TenantsService, @Optional() private sms?: SubscriptionSmsService) {}
 
   async cfg(): Promise<MaliartCfg> { return cleanMaliartCfg(await readSetting(this.db, MALIART_KEY, null)); }
   client(cfg: MaliartCfg) { return new MaliartClient(cfg); }
@@ -240,7 +241,14 @@ export class PaymentsService {
         await tx.auditLog.create({ data: { userId: row.byUserId, userName: row.byName, action: 'payment.' + finalStatus, target: t.slug, detail: { id, kind: row.kind, amount: row.amount, invoice: row.invoiceNumber, reference } as any } });
       }
       const fresh = await tx.tenantPayment.findUnique({ where: { id } });
-      return { row: fresh!, ok: true, message };
+      return { row: fresh!, ok: true, message, applied: n.count === 1 };
+    }).then(async r => {
+      // «پرداخت موفق» SMS: real payments only (not free renewals), and only by the call that applied it
+      if (r.applied && r.row.gateway === 'maliart' && this.sms) {
+        await this.sms.paid({ id: r.row.id, tenantId: r.row.tenantId, amount: r.row.amount, referenceId: r.row.referenceId, kind: r.row.kind })
+          .catch(e => this.log.warn(`paid sms ${r.row.id}: ${(e as Error).message}`));
+      }
+      return r;
     }).finally(() => forgetUser());
   }
 
