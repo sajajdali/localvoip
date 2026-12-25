@@ -37,6 +37,23 @@ const DEFAULTS: SmsSettings = {
 };
 const ICONS = ['calendar', 'app', 'missed', 'pin', 'card', 'heart', 'chat', 'star'];
 
+/**
+ * SHSMS «budget», in either shape it has answered with:
+ *   current: { wallet: 289520, has_active_package: true, package: 'برنزی', end_at: '2027-01-30' }
+ *   legacy:  { status: true, data: { ballance: '5,116,271', package, end_at, package_status } }
+ */
+export function parseBudget(status: number, d: any) {
+  if (status === 200 && d && typeof d === 'object' && 'wallet' in d) {
+    const w = Number(d.wallet);
+    return { balance: Number.isFinite(w) ? w.toLocaleString('en-US') : String(d.wallet ?? ''), package: String(d.package || ''), endAt: String(d.end_at || ''), packageOk: d.has_active_package !== false };
+  }
+  if (status === 200 && d && d.status === true && d.data && 'ballance' in d.data) {
+    const x = d.data;
+    return { balance: String(x.ballance ?? ''), package: String(x.package || ''), endAt: String(x.end_at || ''), packageOk: x.package_status !== false };
+  }
+  throw new BadRequestException('پاسخ نامعتبر از پنل پیامک (' + status + ')' + (d && d.message ? ': ' + String(d.message).slice(0, 120) : ''));
+}
+
 @Injectable()
 export class SmsService {
   private log = new Logger('Sms');
@@ -86,13 +103,10 @@ export class SmsService {
   async budget(tenantId?: string | null) {
     const s = await this.settings(tenantId);
     if (!s.token) throw new BadRequestException('کلید SHSMS وارد نشده است');
-    const r = await fetch(BASE + '/budget', { headers: { Authorization: 'Bearer ' + s.token, Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+    const r = await fetch(BASE + '/sms/budget', { headers: { Authorization: 'Bearer ' + s.token, Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
     if (r.status === 401 || r.status === 403) throw new BadRequestException('کلید SHSMS پذیرفته نشد');
     const d: any = await r.json().catch(() => null);
-    if (r.status !== 200 || !d || d.status !== true || !d.data || !('ballance' in d.data)) throw new BadRequestException('پاسخ نامعتبر از پنل پیامک (' + r.status + ')');
-    // the service sends the credit already formatted («5,116,271»), plus the package and its end date
-    const x = d.data;
-    return { balance: String(x.ballance ?? ''), package: String(x.package || ''), endAt: String(x.end_at || ''), packageOk: x.package_status !== false };
+    return parseBudget(r.status, d);
   }
 
   /** Values for one caller: CRM data (name, next appointment, surgery) and the sending user. */

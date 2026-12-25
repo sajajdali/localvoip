@@ -94,3 +94,12 @@ describe('forgot password by mobile, step by step', () => {
     await assert.rejects(svc.saveSmsSettings({ template: 'reset', params: [{ kind: 'var', v: 'name' }] }, me), /کد تأیید/);
   });
 });
+
+import { parseBudget } from '../sms';
+describe('SHSMS credit check', () => {
+  it('reads the current and the legacy answer', () => {
+    assert.deepEqual(parseBudget(200, { wallet: 289520, has_active_package: true, package: 'برنزی', end_at: '2027-01-30' }), { balance: '289,520', package: 'برنزی', endAt: '2027-01-30', packageOk: true });
+    assert.deepEqual(parseBudget(200, { status: true, data: { ballance: '5,116,271', package: 'x', end_at: '1405/01/01', package_status: false } }), { balance: '5,116,271', package: 'x', endAt: '1405/01/01', packageOk: false });
+    assert.throws(() => parseBudget(500, { message: 'boom' }), /پاسخ نامعتبر از پنل پیامک \(500\): boom/);
+  });
+});
