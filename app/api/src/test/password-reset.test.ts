@@ -19,13 +19,12 @@ describe('password reset helpers', () => {
 });
 
 import { afterEach } from 'node:test';
-import { PasswordResetService, renderResetSms, maskMobile } from '../password-reset';
+import { PasswordResetService, resetParams, cleanResetSms, maskMobile } from '../password-reset';
 
-describe('reset SMS text', () => {
-  it('fills the variables and always carries the code', () => {
-    assert.equal(renderResetSms('کد: {code} ({minutes} دقیقه) {name}', { code: '123456', minutes: 5, name: 'سینا' }), 'کد: 123456 (5 دقیقه) سینا');
-    assert.equal(renderResetSms('بدون کد', { code: '654321', minutes: 5 }), 'بدون کد\n654321');
-    assert.match(renderResetSms('', { code: '111222', minutes: 5 }), /111222/);
+describe('reset SMS template', () => {
+  it('fills the params in order', () => {
+    assert.deepEqual(resetParams([{ kind: 'var', v: 'code' }, { kind: 'text', v: 'نورون' }, { kind: 'var', v: 'minutes' }, { kind: 'var', v: 'username' }], { code: '123456', minutes: 5, username: 'op1' }), ['123456', 'نورون', '5', 'op1']);
+    assert.deepEqual(cleanResetSms({ text: 'old free text', template: '' }), { template: '', params: [{ kind: 'var', v: 'code' }] });
     assert.equal(maskMobile('09121234567'), '0912•••4567');
   });
 });
@@ -34,9 +33,9 @@ describe('forgot password by mobile, step by step', () => {
   const realFetch = globalThis.fetch;
   afterEach(() => { globalThis.fetch = realFetch; });
 
-  const setup = (users: any[], cfg: any = null) => {
+  const setup = (users: any[], cfg: any = { template: 'reset-otp', params: [{ kind: 'var', v: 'code' }] }) => {
     const sent: { url: string; body: any }[] = [];
-    globalThis.fetch = (async (url: any, init: any) => { sent.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null }); return { ok: true, status: 202, json: async () => ({ status: true }) }; }) as any;
+    globalThis.fetch = (async (url: any, init: any) => { sent.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null }); return { ok: true, status: 200, json: async () => ({ status: true }) }; }) as any;
     const saved: any = {};
     const db: any = {
       user: {
@@ -56,13 +55,14 @@ describe('forgot password by mobile, step by step', () => {
     { id: 'u2', username: 'op1', name: 'اپراتور', phone: '09120001111', active: true, tenantId: 't1' },
     { id: 'u3', username: 'old', name: 'قدیمی', phone: '09120001111', active: false, tenantId: 't1' },
   ];
+  const codeOf = (url: string) => new URL(url).searchParams.get('param[0]')!;
 
-  it('texts a code, verifies it, then sets the chosen account\'s password', async () => {
-    const { svc, sent, saved } = setup(users, { text: 'رمز یکبار مصرف شما {code}', template: '' });
+  it('texts the code with the SHSMS template, verifies it, then sets the chosen account\'s password', async () => {
+    const { svc, sent, saved } = setup(users);
     const r = await svc.request('۰۹۱۲۰۰۰۱۱۱۱', '1.1.1.1');
     assert.equal(r.mobile, '0912•••1111');
-    const code = /(\d{6})/.exec(sent[0].body.body)![1];
-    assert.match(sent[0].body.body, /^رمز یکبار مصرف شما \d{6}$/);
+    assert.match(sent[0].url, /\/sendms\?receptor=09120001111&template=reset-otp&param%5B0%5D=\d{6}$/);
+    const code = codeOf(sent[0].url);
     await assert.rejects(svc.verify('09120001111', code === '000000' ? '111111' : '000000', '1.1.1.2'), /کد اشتباه است/);
     const v = await svc.verify('09120001111', code, '1.1.1.3');
     assert.deepEqual(v.accounts.map((a: any) => a.username), ['admin1', 'op1']);
@@ -71,7 +71,6 @@ describe('forgot password by mobile, step by step', () => {
     const c = await svc.confirm(v.ticket, 'u2', 'secret1', '1.1.1.6');
     assert.equal(c.username, 'op1');
     assert.ok(saved.u2 && !saved.u1);
-    // the ticket works once
     await assert.rejects(svc.confirm(v.ticket, 'u1', 'secret1', '1.1.1.7'), /از اول شروع کنید/);
   });
 
@@ -82,9 +81,16 @@ describe('forgot password by mobile, step by step', () => {
     assert.equal(sent.length, 0);
   });
 
-  it('uses the admin\'s SHSMS template when set', async () => {
-    const { svc, sent } = setup(users, { text: '', template: 'reset-otp' });
-    await svc.request('09120001111', '3.3.3.3');
-    assert.match(sent[0].url, /\/sendms\?receptor=09120001111&template=reset-otp&param%5B0%5D=\d{6}$/);
+  it('no template set: no SMS, a clear message', async () => {
+    const { svc, sent } = setup(users, null);
+    await assert.rejects(svc.request('09120001111', '3.3.3.3'), /راه‌اندازی نشده/);
+    assert.equal(sent.length, 0);
+  });
+
+  it('the admin must name a template that carries the code', async () => {
+    const { svc } = setup(users);
+    const me: any = { id: 'a', name: 'مدیر', role: 'admin', tenantId: null };
+    await assert.rejects(svc.saveSmsSettings({ template: '', params: [{ kind: 'var', v: 'code' }] }, me), /نام الگوی SHSMS/);
+    await assert.rejects(svc.saveSmsSettings({ template: 'reset', params: [{ kind: 'var', v: 'name' }] }, me), /کد تأیید/);
   });
 });

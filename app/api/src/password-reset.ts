@@ -3,8 +3,9 @@
  *   1. the mobile number (and the captcha) → a 6-digit code is texted to it, if an active account has that number;
  *   2. the code → a short-lived reset ticket and the accounts on that number;
  *   3. the ticket + one of those accounts + the new password.
- * The SMS goes through the platform's SHSMS key (`sms.token`), with the text (or SHSMS template) the platform
- * admin sets. Never logs the code or the API key; answers never tell whether a number has an account.
+ * The SMS goes through the platform's SHSMS key (`sms.token`) as an SHSMS template (its text lives in SHSMS),
+ * like every other SMS template: the platform admin sets the template name and what goes in each param.
+ * Never logs the code or the API key; answers never tell whether a number has an account.
  */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Post, Put, Req } from '@nestjs/common';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
@@ -21,11 +22,25 @@ const TICKET_TTL_MS = 10 * 60e3;
 const RESEND_MS = 60e3;
 const MAX_ATTEMPTS = 5;
 
-/** What the platform admin sets for the code SMS. */
-export interface ResetSms { text: string; template: string }
+/** What the platform admin sets for the code SMS: an SHSMS template and its params, like the call SMS templates. */
+export type ResetParam = { kind: 'var' | 'text'; v: string };
+export interface ResetSms { template: string; params: ResetParam[] }
 export const RESET_SMS_KEY = 'passwordResetSms';
-export const RESET_SMS_DEFAULT: ResetSms = { text: 'کد بازیابی رمز مرکز تماس نورون: {code}\nاین کد تا {minutes} دقیقه معتبر است.\nلغو11', template: '' };
-export const RESET_SMS_VARS: Record<string, string> = { code: 'کد ۶ رقمی', minutes: 'مدت اعتبار (دقیقه)', name: 'نام کاربر' };
+export const RESET_SMS_VARS: Record<string, string> = { code: 'کد تأیید ۶ رقمی', minutes: 'مدت اعتبار کد (دقیقه)', name: 'نام کاربر', username: 'نام کاربری' };
+export const RESET_SMS_DEFAULT: ResetSms = { template: '', params: [{ kind: 'var', v: 'code' }] };
+
+/** The template's param values, in order. */
+export function resetParams(params: ResetParam[], v: { code: string; minutes: number; name?: string; username?: string }): string[] {
+  const val: Record<string, string> = { code: v.code, minutes: String(v.minutes), name: v.name || '', username: v.username || '' };
+  return params.map(p => (p.kind === 'text' ? p.v : val[p.v] ?? ''));
+}
+
+export function cleanResetSms(raw: any): ResetSms {
+  const template = String(raw?.template || '').trim().slice(0, 60);
+  const params: ResetParam[] = (Array.isArray(raw?.params) ? raw.params : RESET_SMS_DEFAULT.params).slice(0, 10)
+    .map((p: any) => (p && p.kind === 'text' ? { kind: 'text' as const, v: String(p.v || '').slice(0, 100) } : { kind: 'var' as const, v: RESET_SMS_VARS[p?.v] ? p.v : 'code' }));
+  return { template, params: params.length ? params : RESET_SMS_DEFAULT.params };
+}
 
 type Challenge = { hash: string; exp: number; attempts: number; sentAt: number };
 type Ticket = { mobile: string; userIds: string[]; exp: number };
@@ -44,13 +59,6 @@ export function normalizeIranMobile(raw: unknown): string {
 
 export function hashResetCode(mobile: string, code: string): string {
   return createHash('sha256').update(env.jwtSecret + '|reset|' + mobile + '|' + code).digest('hex');
-}
-
-/** The SMS text with its variables filled in; the code is always in it. */
-export function renderResetSms(text: string, v: { code: string; minutes: number; name?: string }): string {
-  const t = String(text || '').trim() || RESET_SMS_DEFAULT.text;
-  const out = t.replace(/\{(code|minutes|name)\}/g, (_, k) => (k === 'code' ? v.code : k === 'minutes' ? String(v.minutes) : v.name || ''));
-  return out.includes(v.code) ? out : out + '\n' + v.code;
 }
 
 export function maskMobile(m: string) { return m.slice(0, 4) + '•••' + m.slice(-4); }
@@ -91,17 +99,14 @@ export class PasswordResetService {
   }
 
   async smsSettings(): Promise<ResetSms> {
-    const r = (await readSetting(this.db, RESET_SMS_KEY, null)) as any;
-    return { text: typeof r?.text === 'string' && r.text.trim() ? r.text : RESET_SMS_DEFAULT.text, template: String(r?.template || '') };
+    return cleanResetSms(await readSetting(this.db, RESET_SMS_KEY, null));
   }
 
   async saveSmsSettings(b: any, me: Me) {
-    const text = String(b?.text || '').trim().slice(0, 300);
-    const template = String(b?.template || '').trim().slice(0, 60);
-    if (!template && !text) throw new BadRequestException('متن پیامک یا نام الگوی SHSMS را وارد کنید');
-    if (!template && !text.includes('{code}')) throw new BadRequestException('متن پیامک باید {code} را داشته باشد تا کد در آن قرار بگیرد');
-    if (template && !/^[\w.-]+$/.test(template)) throw new BadRequestException('نام الگو فقط حروف انگلیسی، عدد، خط تیره و زیرخط باشد');
-    const next: ResetSms = { text: text || RESET_SMS_DEFAULT.text, template };
+    const next = cleanResetSms(b);
+    if (!next.template) throw new BadRequestException('نام الگوی SHSMS را وارد کنید (متن پیامک در SHSMS تعریف می‌شود)');
+    if (!/^[\w.-]+$/.test(next.template)) throw new BadRequestException('نام الگو فقط حروف انگلیسی، عدد، خط تیره و زیرخط باشد');
+    if (!next.params.some(p => p.kind === 'var' && p.v === 'code')) throw new BadRequestException('یکی از پارامترها باید «کد تأیید ۶ رقمی» باشد');
     await writeSetting(this.db, RESET_SMS_KEY, next, { ...me, tenantId: null } as Me);
     await this.db.auditLog.create({ data: { userId: me.id, userName: me.name, action: 'password.reset.template', target: 'auth', detail: next as any } }).catch(() => {});
     return { ...next, vars: RESET_SMS_VARS };
@@ -113,25 +118,14 @@ export class PasswordResetService {
     return users.filter(u => normalizeIranMobile(u.phone) === mobile);
   }
 
-  private async sendSms(token: string, mobile: string, code: string, name: string) {
-    const cfg = await this.smsSettings();
+  private async sendSms(cfg: ResetSms, token: string, mobile: string, code: string, user: { name: string; username: string }) {
     const minutes = Math.round(CODE_TTL_MS / 60e3);
-    let r: Response;
-    if (cfg.template) {
-      // an approved SHSMS (OTP) template: param[0] is the code
-      const u = new URL(SHSMS + '/sendms');
-      u.searchParams.set('receptor', mobile);
-      u.searchParams.set('template', cfg.template);
-      u.searchParams.append('param[0]', code);
-      r = await fetch(u, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-    } else {
-      r = await fetch(SHSMS + '/sms/send-text', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'X-API-Key': token, Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ receptor: mobile, body: renderResetSms(cfg.text, { code, minutes, name }) }),
-        signal: AbortSignal.timeout(15000),
-      });
-    }
+    // the SHSMS template (its text is defined in SHSMS), the same way the call SMS templates are sent
+    const u = new URL(SHSMS + '/sendms');
+    u.searchParams.set('receptor', mobile);
+    u.searchParams.set('template', cfg.template);
+    resetParams(cfg.params, { code, minutes, name: user.name, username: user.username }).forEach((v, i) => u.searchParams.append(`param[${i}]`, v));
+    const r = await fetch(u, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     const d: any = await r.json().catch(() => null);
     const ok = r.status === 202 || (r.ok && !(d && d.status === false));
     return { ok, httpCode: r.status, error: ok ? '' : (d && (d.message || d.error) ? String(d.message || d.error).slice(0, 160) : 'HTTP ' + r.status) };
@@ -157,12 +151,13 @@ export class PasswordResetService {
       return generic;
     }
     const token = await this.platformToken();
-    if (!token) throw new BadRequestException('ارسال پیامک سامانه هنوز راه‌اندازی نشده؛ با مدیر سامانه تماس بگیرید');
+    const cfg = await this.smsSettings();
+    if (!token || !cfg.template) throw new BadRequestException('پیامک فراموشی کلمه عبور هنوز راه‌اندازی نشده؛ با مدیر سامانه تماس بگیرید');
 
     const code = String(randomInt(100000, 1000000));
     let sent = { ok: false, httpCode: 0, error: '' };
     try {
-      sent = await this.sendSms(token, mobile, code, users.length === 1 ? users[0].name : '');
+      sent = await this.sendSms(cfg, token, mobile, code, users.length === 1 ? users[0] : { name: '', username: '' });
     } catch (e) {
       sent.error = (e as Error).name === 'TimeoutError' ? 'timeout' : 'network';
     }
@@ -267,7 +262,7 @@ export class PasswordResetController {
   @Get('reset-sms')
   async getSms(@CurrentUser() me: Me) {
     if (!isSuperAdmin(me)) throw new ForbiddenException();
-    return { ...(await this.resets.smsSettings()), vars: RESET_SMS_VARS, defaultText: RESET_SMS_DEFAULT.text };
+    return { ...(await this.resets.smsSettings()), vars: RESET_SMS_VARS };
   }
 
   @Put('reset-sms')
