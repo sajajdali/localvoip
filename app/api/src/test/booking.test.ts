@@ -3,7 +3,7 @@ import { strict as assert } from 'assert';
 import * as net from 'net';
 import { describe, it } from 'node:test';
 import {
-  Answer, BOOKING_DEFAULTS, BookingApiError, BookingApiLike, BookingSettings, FlowCtx, FlowState, FreeTimes, MSG, Tracked,
+  Answer, BOOKING_DEFAULTS, BookingApi, BookingApiError, BookingApiLike, BookingSettings, FlowCtx, FlowState, FreeTimes, MSG, Tracked,
   applyDoctorIds, bookingGraphLayout, bookingTripleStatus, cleanBookingGraph, doctorApiIds,
   freshTenantBookingSettings, seedTenantBookingDefaults,
   listBookingTriples, catalogItemComplete, mergeCatalogImport, parseRemoteCatalogItems, isRemoteDoctorUser,
@@ -697,6 +697,69 @@ describe('per-tenant doctor / IVR graph', () => {
     assert.equal(c.s.askNationalCode, false);
     assert.ok(c.st.steps.some(x => x.s === 'codeMeli' && x.v === 'skipped'));
     assert.deepEqual(calls.store[0], ['09121234567', '6', T[0][0], '']);
+  });
+});
+
+describe('the chosen doctor is the booked doctor', () => {
+  const g = {
+    sections: [{ id: 'secV', label: 'ویزیت', apiId: '7' }],
+    offices: [{ id: 'offA', label: 'مطب', apiId: '2' }],
+    physicians: [{ id: 'phyK', label: 'کاکایی', apiId: '3' }, { id: 'phyM', label: 'محمدلی', apiId: '5' }],
+    doctors: [
+      { id: 'docK', name: 'کاکایی', sectionId: 'secV', officeId: 'offA', doctorId: 'phyK' },
+      { id: 'docM', name: 'محمدلی', sectionId: 'secV', officeId: 'offA', doctorId: 'phyM' },
+    ],
+  };
+  /** A real BookingApi against a fake booking server; `answerDoctor` = the doctor its list_days answers with. */
+  async function booked(dest: string, answerDoctor: (asked: string) => string) {
+    const seen: { path: string; q: URLSearchParams }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      const u = new URL(String(url));
+      const q = init?.method === 'POST' ? new URLSearchParams(init.body) : u.searchParams;
+      seen.push({ path: u.pathname.replace(/^.*\/voip\//, ''), q });
+      const body = u.pathname.endsWith('list_days')
+        ? { doctor_selected: +answerDoctor(q.get('doctor_id')!), appointment_setting_id: 1, empty_times: { day1: { times: [{ timestamp: T[0][0] }] } } }
+        : { status: true, appointmentCode: 2001 };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as any;
+    try {
+      const s = S({ ...g, askTreated: false, survey: false, baseUrl: 'https://clinic.example/api/v1/voip' });
+      const c = ctx(new FakeChan(['1', '1111111111', '1']), new BookingApi(s), s);
+      c.bookDest = dest;
+      await runBooking(c);
+      return { c, seen };
+    } finally { globalThis.fetch = real; }
+  }
+
+  it('sends the destination\'s doctor, place and section with list_days and store', async () => {
+    for (const [dest, doctor] of [['docK', '3'], ['docM', '5']]) {
+      const { c, seen } = await booked(dest, d => d);
+      assert.equal(c.st.result, 'booked');
+      assert.deepEqual(seen.map(x => x.path), ['list_days', 'appointment/store']);
+      for (const x of seen) assert.deepEqual([x.q.get('doctor_id'), x.q.get('place_id'), x.q.get('service_id')], [doctor, '2', '7']);
+    }
+  });
+
+  it('books nothing when the booking software answers with another doctor', async () => {
+    const { c, seen } = await booked('docK', () => '5');
+    assert.equal(c.st.result, 'error');
+    assert.match(c.st.error || '', /پزشک 3 .*پزشک 5/);
+    assert.deepEqual(seen.map(x => x.path), ['list_days']);
+  });
+
+  it('books nothing for a deleted destination instead of using the default doctor', async () => {
+    const { c, seen } = await booked('docGone', d => d);
+    assert.equal(c.st.result, 'error');
+    assert.equal(seen.length, 0);
+  });
+
+  it('keeps the shared line (no destination) as it was: the API may pick the doctor', async () => {
+    const { c, seen } = await booked('', () => '5');
+    assert.equal(c.st.result, 'booked');
+    assert.equal(seen[0].q.get('place_id'), null);
+    assert.equal(seen[1].q.get('doctor_id'), '5');
+    assert.equal(seen[1].q.get('service_id'), null);
   });
 });
 

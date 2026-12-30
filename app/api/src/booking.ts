@@ -818,7 +818,8 @@ export interface BookingApiLike {
 }
 
 export class BookingApi implements BookingApiLike {
-  constructor(private s: BookingSettings) {}
+  /** `exact`: a named destination was chosen, so its doctor, مطب and بخش go with every request. */
+  constructor(private s: BookingSettings, private exact = false) {}
 
   /** 2xx and 406 are answers (406 = the API's «not found / invalid» replies); anything else is a failure. */
   private async req(method: 'GET' | 'POST', p: string, params: Record<string, string>) {
@@ -844,7 +845,11 @@ export class BookingApi implements BookingApiLike {
     return { ok: b?.status === true, code: b?.appointmentCode != null ? String(b.appointmentCode) : undefined, errorCode: b?.errorCode != null ? +b.errorCode : undefined, message: b?.message };
   }
 
-  async freeTimes() { return parseDays(await this.req('GET', 'list_days', { doctor_id: this.s.doctorId, kind: this.s.kind })); }
+  /** The بخش id is `service_id` in the booking software; `kind` stays for older versions of it. */
+  async freeTimes() {
+    const named: Record<string, string> = this.exact ? { place_id: this.s.placeId, service_id: this.s.kind } : {};
+    return parseDays(await this.req('GET', 'list_days', { doctor_id: this.s.doctorId, kind: this.s.kind, ...named }));
+  }
 
   /** Full بخش / مطب / پزشک list from the configured (localized) booking baseUrl. */
   async listCatalog(kind: RemoteCatalogKind): Promise<RemoteCatalogItem[]> {
@@ -856,7 +861,7 @@ export class BookingApi implements BookingApiLike {
   }
 
   async store(mobile: string, doctorId: string, ts: number, nationalCode: string) {
-    return this.answer(await this.req('POST', 'appointment/store', { user_mobile: mobile, place_id: this.s.placeId, doctor_id: doctorId, visit_date: String(ts), national_code: nationalCode }));
+    return this.answer(await this.req('POST', 'appointment/store', { user_mobile: mobile, place_id: this.s.placeId, doctor_id: doctorId, visit_date: String(ts), national_code: nationalCode, ...(this.exact ? { service_id: this.s.kind } : {}) }));
   }
 
   async track(code: string, nationalCode: string): Promise<Tracked> {
@@ -983,6 +988,13 @@ export async function pickDoctorFromGraph(ctx: FlowCtx): Promise<string | null> 
   return null;
 }
 
+/** Non-null when the booking software answered with another doctor than the one asked for: nothing may be booked then. */
+export function wrongDoctor(asked: string, ft: FreeTimes | null): string | null {
+  return ft && asked && ft.doctor !== asked
+    ? `سامانه نوبت‌دهی به‌جای پزشک ${asked} زمان‌های پزشک ${ft.doctor} را داد؛ برای جلوگیری از ثبت نوبت اشتباه، نوبتی ثبت نمی‌شود`
+    : null;
+}
+
 /** Apply a named booking destination (Issabel custom_destination equivalent) onto the call settings. */
 export function applyBookingDestination(s: BookingSettings, destLocalId: string): BookingSettings | null {
   const ids = doctorApiIds(s, destLocalId);
@@ -994,6 +1006,7 @@ export async function runBooking(ctx: FlowCtx) {
   const { st, ch } = ctx;
   const { play, step, ask, call } = tools(ctx);
   const callerMobile = normalizeMobile(ch.vars.callerid || '') || normalizeMobile(ch.vars.calleridname || '');
+  let askedDoctor = ''; // the named destination's doctor; '' = the default ids, where the API may pick the doctor
 
   await finish(ctx, async () => {
     st.kind = 'book';
@@ -1004,11 +1017,13 @@ export async function runBooking(ctx: FlowCtx) {
       picked = await pickDoctorFromGraph(ctx);
     }
     if (picked) {
-      const next = applyBookingDestination(ctx.s, picked) || applyDoctorIds(ctx.s, picked);
-      ctx.s = next;
-      if (ctx.api instanceof BookingApi) ctx.api = new BookingApi(next);
-      const ids = doctorApiIds(next, picked);
-      if (ids) step('doctor', undefined, `${ids.name} · d=${ids.doctorId} o=${ids.placeId} s=${ids.kind}`);
+      const ids = doctorApiIds(ctx.s, picked);
+      // a deleted / incomplete destination must not fall through to the default doctor
+      if (!ids) throw new BookingApiError(`مقصد نوبت‌دهی این کلید پیدا نشد یا ناقص است (${picked})`);
+      ctx.s = { ...ctx.s, doctorId: ids.doctorId, placeId: ids.placeId, kind: ids.kind };
+      if (ctx.api instanceof BookingApi) ctx.api = new BookingApi(ctx.s, true);
+      askedDoctor = ids.doctorId;
+      step('doctor', undefined, `${ids.name} · d=${ids.doctorId} o=${ids.placeId} s=${ids.kind}`);
     }
     // «قبلاً توسط دکتر درمان شده‌اید؟» 1 = yes: the Mata app link by SMS, 2 = no: book a first visit
     if (ctx.s.askTreated) {
@@ -1048,6 +1063,8 @@ export async function runBooking(ctx: FlowCtx) {
   async function book(): Promise<void> {
     const { api, s } = ctx;
     const ft = await call('apiTimes', () => api.freeTimes(), r => (r ? r.days.reduce((a, d) => a + d.length, 0) + ' times · doctor ' + r.doctor : 'no schedule'));
+    const wrong = wrongDoctor(askedDoctor, ft);
+    if (wrong) throw new BookingApiError(wrong);
     if (!ft || !ft.days.length) { st.result = 'no_slots'; await play(MSG.noTimes); return; }
     st.doctor = ft.doctor;
     // Skip former test intro (mata/amiri_first_visit).
@@ -1468,7 +1485,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     const using = { doctorId: s.doctorId, placeId: s.placeId, kind: s.kind };
     const t0 = Date.now();
     try {
-      const ft = await new BookingApi(s).freeTimes();
+      const ft = await new BookingApi(s, !!o.doctorLocalId).freeTimes();
+      const wrong = o.doctorLocalId ? wrongDoctor(s.doctorId, ft) : null;
+      if (wrong) return { ok: false, ms: Date.now() - t0, error: wrong, using, scope: label.scope, name: label.name };
       if (!ft) return { ok: true, ms: Date.now() - t0, count: 0, days: 0, times: [], using, scope: label.scope, name: label.name };
       const fmt = (t: number) => { const d = new Date(t * 1000); return jalaliDate(d) + ' ' + hhmm(d); };
       return {
